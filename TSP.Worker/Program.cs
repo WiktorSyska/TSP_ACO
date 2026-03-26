@@ -58,17 +58,17 @@ Console.WriteLine($"[Worker] Serwer gRPC uruchomiony na porcie {workerPort}");
 // ── Rejestracja u Mastera ─────────────────────────────────
 try
 {
-    using var channel = GrpcChannel.ForAddress(masterUrl);
-    var coordinator = new TspCoordinator.TspCoordinatorClient(channel);
+using var channel = GrpcChannel.ForAddress(masterUrl);
+var coordinator = new TspCoordinator.TspCoordinatorClient(channel);
 
-    var response = await coordinator.RegisterWorkerAsync(new RegisterRequest
-    {
-        WorkerId = workerId,
+var response = await coordinator.RegisterWorkerAsync(new RegisterRequest
+{
+    WorkerId = workerId,
         Address = workerIp,
         Port = workerPort
-    });
+});
 
-    Console.WriteLine($"[Worker] Rejestracja: {response.Message}");
+Console.WriteLine($"[Worker] Rejestracja: {response.Message}");
 }
 catch (Exception ex)
 {
