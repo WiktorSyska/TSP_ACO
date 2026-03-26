@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="TSP.Master/TSP.Master.csproj" />
+  <Project Path="TSP.Shared/TSP.Shared.csproj" Id="b3bff805-7ad1-4239-aa7a-6c0f596d002c" />
+  <Project Path="TSP.Worker/TSP.Worker.csproj" Id="9efce340-02f6-4573-9e92-e00f78970efa" />
+</Solution>
