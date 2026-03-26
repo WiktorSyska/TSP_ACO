@@ -1,32 +1,29 @@
 ﻿namespace TSP.Master;
 
-namespace TSP.Master
+public class WorkerInfo
 {
-    public class WorkerInfo
+    public string WorkerId { get; set; } = "";
+    public string Address { get; set; } = "";
+    public int Port { get; set; }
+}
+
+public class WorkerManager
+{
+    private readonly List<WorkerInfo> _workers = new();
+    private readonly object _lock = new();
+
+    public void Register(WorkerInfo worker)
     {
-        public string WorkerId { get; set; } = "";
-        public string Address { get; set; } = "";
-        public int Port { get; set; }
+        lock (_lock)
+        {
+            _workers.RemoveAll(w => w.WorkerId == worker.WorkerId);
+            _workers.Add(worker);
+        }
     }
 
-    public class WorkerManager
+    public List<WorkerInfo> GetAll()
     {
-        private readonly List<WorkerInfo> _workers = new();
-        private readonly object _lock = new();
-
-        public void Register(WorkerInfo worker)
-        {
-            lock (_lock)
-            {
-                _workers.RemoveAll(w => w.WorkerId == worker.WorkerId);
-                _workers.Add(worker);
-            }
-        }
-
-        public List<WorkerInfo> GetAll()
-        {
-            lock (_lock) return _workers.ToList();
-        }
+        lock (_lock) return _workers.ToList();
     }
 
     public int Count
@@ -34,4 +31,3 @@ namespace TSP.Master
         get { lock (_lock) return _workers.Count; }
     }
 }
-
