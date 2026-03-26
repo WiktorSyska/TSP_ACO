@@ -6,11 +6,13 @@ package tsp;
 service TspCoordinator {
   rpc RegisterWorker (RegisterRequest)  returns (RegisterResponse);
   rpc SubmitResult   (TaskResult)       returns (Ack);
+  rpc ReportProgress (ProgressReport)   returns (Ack);
 }
 
 // Worker nasłuchuje — Master wysyła zadania
 service TspWorker {
   rpc AssignTask (TaskRequest) returns (Ack);
+  rpc Ping       (PingRequest) returns (Ack);
 }
 
 message RegisterRequest {
@@ -24,20 +26,40 @@ message RegisterResponse {
   string message  = 2;
 }
 
+// Zadanie: przesyłamy WSPÓŁRZĘDNE miast (nie macierz odległości!)
+// Dla 10639 miast: 2 * 10639 doubles = ~170 KB vs macierz = 900 MB
 message TaskRequest {
-  string         task_id    = 1;
-  int32          ant_count  = 2;
-  int32          iterations = 3;
-  int32          city_count = 4;
-  repeated double distance_flat  = 5;
-  repeated double pheromone_flat = 6;
+  string          task_id     = 1;
+  int32           ant_count   = 2;
+  int32           iterations  = 3;
+  int32           city_count  = 4;
+  repeated double cities_x    = 5;  // współrzędne X
+  repeated double cities_y    = 6;  // współrzędne Y
+
+  // Parametry ACS
+  double beta               = 7;   // wpływ odległości (domyślnie 2)
+  double q0                 = 8;   // próg exploit/explore (domyślnie 0.9)
+  double rho                = 9;   // global evaporation (domyślnie 0.1)
+  double xi                 = 10;  // local decay (domyślnie 0.1)
+  int32  candidate_list_size = 11; // k-nearest (domyślnie 20)
 }
 
 message TaskResult {
-  string         task_id     = 1;
-  string         worker_id   = 2;
-  repeated int32 best_path   = 3;
-  double         best_length = 4;
+  string          task_id     = 1;
+  string          worker_id   = 2;
+  repeated int32  best_path   = 3;
+  double          best_length = 4;
+}
+
+message ProgressReport {
+  string task_id      = 1;
+  string worker_id    = 2;
+  int32  iteration    = 3;
+  double best_length  = 4;
+}
+
+message PingRequest {
+  string message = 1;
 }
 
 message Ack {

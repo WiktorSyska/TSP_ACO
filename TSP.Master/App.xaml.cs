@@ -17,12 +17,15 @@ public partial class App : Application
         {
             var builder = WebApplication.CreateBuilder();
 
-            // Nasłuchuj na WSZYSTKICH interfejsach (0.0.0.0), żeby Worker z innej maszyny mógł się połączyć
             builder.WebHost.ConfigureKestrel(o =>
                 o.ListenAnyIP(5000, l => l.Protocols = HttpProtocols.Http2));
 
             builder.Services.AddSingleton(Workers);
-            builder.Services.AddGrpc();
+            builder.Services.AddGrpc(o =>
+            {
+                o.MaxReceiveMessageSize = 64 * 1024 * 1024; // 64 MB
+                o.MaxSendMessageSize = 64 * 1024 * 1024;
+            });
 
             GrpcHost = builder.Build();
             GrpcHost.MapGrpcService<MasterGrpcService>();
@@ -33,7 +36,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Błąd startu gRPC: {ex.Message}\n{ex.InnerException?.Message}");
+            MessageBox.Show($"Błąd startu: {ex.Message}\n{ex.InnerException?.Message}");
         }
     }
 

@@ -16,11 +16,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Folder Include="Protos\" />
+    <Protobuf Include="Protos\tsp.proto" GrpcServices="Both" />
   </ItemGroup>
-	
-    <ItemGroup>
-      <Protobuf Include="Protos\tsp.proto" GrpcServices="Both" />
-    </ItemGroup>
-	
+
 </Project>

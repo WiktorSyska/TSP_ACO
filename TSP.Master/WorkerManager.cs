@@ -12,6 +12,8 @@ public class WorkerManager
     private readonly List<WorkerInfo> _workers = new();
     private readonly object _lock = new();
 
+    public event Action? WorkerListChanged;
+
     public void Register(WorkerInfo worker)
     {
         lock (_lock)
@@ -19,6 +21,7 @@ public class WorkerManager
             _workers.RemoveAll(w => w.WorkerId == worker.WorkerId);
             _workers.Add(worker);
         }
+        WorkerListChanged?.Invoke();
     }
 
     public List<WorkerInfo> GetAll()

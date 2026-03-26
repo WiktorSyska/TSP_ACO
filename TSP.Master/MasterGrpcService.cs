@@ -1,5 +1,4 @@
 ﻿using Grpc.Core;
-using Grpc.Net.Client;
 using TSP.Shared;
 
 namespace TSP.Master;
@@ -7,6 +6,9 @@ namespace TSP.Master;
 public class MasterGrpcService : TspCoordinator.TspCoordinatorBase
 {
     private readonly WorkerManager _workers;
+
+    // Ustawiane po stworzeniu koordynatora
+    public static TaskCoordinator? Coordinator { get; set; }
 
     public MasterGrpcService(WorkerManager workers)
     {
@@ -35,34 +37,17 @@ public class MasterGrpcService : TspCoordinator.TspCoordinatorBase
     public override Task<Ack> SubmitResult(
         TaskResult request, ServerCallContext context)
     {
-        Console.WriteLine(
-            $"[Master] Wynik od {request.WorkerId}: długość={request.BestLength:F2}, miast={request.BestPath.Count}");
+        Console.WriteLine($"[Master] Wynik od {request.WorkerId}: {request.BestLength:F2}");
 
-        // TODO: tutaj zbieranie wyników i aktualizacja feromonów
+        Coordinator?.ReceiveResult(request);
 
         return Task.FromResult(new Ack { Ok = true, Message = "Wynik przyjęty" });
     }
 
-    /// <summary>
-    /// Wysyła zadanie do konkretnego Workera przez jego adres gRPC.
-    /// Wywoływane z poziomu logiki Mastera (nie jest to endpoint gRPC).
-    /// </summary>
-    public static async Task<bool> SendTaskToWorker(WorkerInfo worker, TaskRequest task)
+    public override Task<Ack> ReportProgress(
+        ProgressReport request, ServerCallContext context)
     {
-        try
-        {
-            var workerUrl = $"http://{worker.Address}:{worker.Port}";
-            using var channel = GrpcChannel.ForAddress(workerUrl);
-            var client = new TspWorker.TspWorkerClient(channel);
-
-            var ack = await client.AssignTaskAsync(task);
-            Console.WriteLine($"[Master] Zadanie {task.TaskId} wysłane do {worker.WorkerId}: {ack.Message}");
-            return ack.Ok;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[Master] Błąd wysyłania do {worker.WorkerId}: {ex.Message}");
-            return false;
-        }
+        Console.WriteLine($"[Master] Postęp {request.WorkerId}: iter={request.Iteration} best={request.BestLength:F2}");
+        return Task.FromResult(new Ack { Ok = true });
     }
 }
