@@ -13,12 +13,12 @@ public partial class MainWindow : Window
     private TspInstance? _instance;
     private TaskCoordinator? _coordinator;
     private CancellationTokenSource? _cts;
+    private DateTime _startTime;
 
     public MainWindow()
     {
         InitializeComponent();
 
-        // Odświeżaj listę workerów
         App.Workers.WorkerListChanged += () => Dispatcher.Invoke(RefreshWorkerList);
         RefreshWorkerList();
     }
@@ -40,12 +40,87 @@ public partial class MainWindow : Window
                 TxtInstanceInfo.Text = $"{_instance.Name}\n{_instance.CityCount} miast";
                 Log($"Załadowano: {_instance.Name}, {_instance.CityCount} miast");
                 DrawCities();
+
+                TxtOptimalInput.Text = GetKnownOptimum(_instance.Name);
             }
             catch (Exception ex)
             {
                 MessageBox.Show($"Błąd ładowania: {ex.Message}");
             }
         }
+    }
+
+    private static string GetKnownOptimum(string instanceName)
+    {
+        var name = instanceName.ToLowerInvariant().Trim();
+        return name switch
+        {
+            "dj38" => "6656",
+            "berlin52" => "7542",
+            "st70" => "675",
+            "eil76" => "538",
+            "pr76" => "108159",
+            "kroa100" => "21282",
+            "krob100" => "22141",
+            "eil101" => "629",
+            "lin105" => "14379",
+            "ch130" => "6110",
+            "ch150" => "6528",
+            "tsp225" => "3916",
+            "a280" => "2579",
+            "pcb442" => "50778",
+            "att532" => "27686",
+            "ali535" => "202339",
+            "pa561" => "2763",
+            "rat783" => "8806",
+            "pr1002" => "259045",
+            "d1291" => "50801",
+            "d1655" => "62128",
+            "fl1577" => "22249",
+            "rl1889" => "316536",
+            "pr2392" => "378032",
+            "pcb3038" => "137694",
+            "fl3795" => "28772",
+            "fnl4461" => "182566",
+            "rl5915" => "565530",
+            "rl5934" => "556045",
+            "rl11849" => "923288",
+            "fi10639" => "520527",
+            "usa13509" => "19982859",
+            "brd14051" => "469385",
+            "d15112" => "1573084",
+            "d18512" => "645238",
+            _ => ""
+        };
+    }
+
+    private double? GetOptimum()
+    {
+        var text = TxtOptimalInput.Text.Trim();
+        if (string.IsNullOrEmpty(text)) return null;
+        if (double.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out double val) && val > 0)
+            return val;
+        return null;
+    }
+
+    private void UpdateGap(double bestLength)
+    {
+        var optimum = GetOptimum();
+        if (optimum.HasValue && optimum.Value > 0)
+        {
+            double gap = (bestLength / optimum.Value - 1) * 100;
+            TxtGap.Text = $"Optimum: {optimum.Value:F0}  |  Gap: {gap:F2}%";
+        }
+        else
+        {
+            TxtGap.Text = "Optimum: nieznane";
+        }
+    }
+
+    private void UpdateElapsed()
+    {
+        var elapsed = DateTime.UtcNow - _startTime;
+        TxtElapsed.Text = $"Czas: {elapsed.TotalSeconds:F0}s";
     }
 
     // ── Start ACS ──
@@ -63,6 +138,9 @@ public partial class MainWindow : Window
             return;
         }
 
+        int maxNoImprove = int.Parse(TxtMaxNoImprove.Text);
+        double timeoutMin = double.Parse(TxtTimeout.Text, CultureInfo.InvariantCulture);
+
         _coordinator = new TaskCoordinator(App.Workers, _instance)
         {
             TotalAntsPerRound = int.Parse(TxtAnts.Text),
@@ -72,7 +150,9 @@ public partial class MainWindow : Window
             Q0 = double.Parse(TxtQ0.Text, CultureInfo.InvariantCulture),
             Rho = double.Parse(TxtRho.Text, CultureInfo.InvariantCulture),
             Xi = double.Parse(TxtXi.Text, CultureInfo.InvariantCulture),
-            CandidateListSize = int.Parse(TxtCandidates.Text)
+            CandidateListSize = int.Parse(TxtCandidates.Text),
+            MaxRoundsNoImprovement = maxNoImprove,
+            MaxTime = timeoutMin > 0 ? TimeSpan.FromMinutes(timeoutMin) : TimeSpan.Zero
         };
 
         MasterGrpcService.Coordinator = _coordinator;
@@ -82,15 +162,22 @@ public partial class MainWindow : Window
             Dispatcher.Invoke(() =>
             {
                 TxtBestLength.Text = $"Najlepsza trasa: {best:F2}";
-                double gap = (best / 520527.0 - 1) * 100;
-                TxtGap.Text = $"Gap: {gap:F2}%";
+                UpdateGap(best);
+                UpdateElapsed();
             });
         _coordinator.OnNewBestFound += (path, length) =>
             Dispatcher.Invoke(() => DrawTour(path));
+        _coordinator.OnStopped += reason =>
+            Dispatcher.Invoke(() =>
+            {
+                TxtStopReason.Text = reason;
+            });
 
         BtnStart.IsEnabled = false;
         BtnStop.IsEnabled = true;
         BtnSaveTour.IsEnabled = false;
+        TxtStopReason.Text = "";
+        _startTime = DateTime.UtcNow;
 
         _cts = new CancellationTokenSource();
 
@@ -112,6 +199,7 @@ public partial class MainWindow : Window
                     BtnStart.IsEnabled = true;
                     BtnStop.IsEnabled = false;
                     BtnSaveTour.IsEnabled = _coordinator.GlobalBestPath.Length > 0;
+                    UpdateElapsed();
                 });
             }
         });
@@ -143,7 +231,7 @@ public partial class MainWindow : Window
             sw.WriteLine($"DIMENSION : {_coordinator.GlobalBestPath.Length}");
             sw.WriteLine("TOUR_SECTION");
             foreach (var city in _coordinator.GlobalBestPath)
-                sw.WriteLine(city + 1); // 1-indexed w TSPLIB
+                sw.WriteLine(city + 1);
             sw.WriteLine("-1");
             sw.WriteLine("EOF");
 
@@ -167,11 +255,10 @@ public partial class MainWindow : Window
         double scaleY = (ch - 2 * margin) / (maxY - minY);
         double scale = Math.Min(scaleX, scaleY);
 
-        // Rysuj miasta jako małe punkty
         for (int i = 0; i < _instance.CityCount; i++)
         {
             double px = margin + (_instance.X[i] - minX) * scale;
-            double py = ch - margin - (_instance.Y[i] - minY) * scale; // odwróć Y
+            double py = ch - margin - (_instance.Y[i] - minY) * scale;
 
             var dot = new Ellipse
             {
@@ -188,7 +275,7 @@ public partial class MainWindow : Window
     {
         if (_instance == null || tour.Length == 0) return;
 
-        DrawCities(); // Przerysuj miasta
+        DrawCities();
 
         double cw = TourCanvas.ActualWidth > 0 ? TourCanvas.ActualWidth : 750;
         double ch = TourCanvas.ActualHeight > 0 ? TourCanvas.ActualHeight : 450;
@@ -200,7 +287,6 @@ public partial class MainWindow : Window
         double scaleY = (ch - 2 * margin) / (maxY - minY);
         double scale = Math.Min(scaleX, scaleY);
 
-        // Rysuj trasę jako Polyline
         var polyline = new Polyline
         {
             Stroke = new SolidColorBrush(Color.FromArgb(200, 0, 255, 100)),

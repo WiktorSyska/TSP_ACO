@@ -69,6 +69,29 @@
                     </Grid>
                 </GroupBox>
 
+                <!-- Warunki stopu -->
+                <GroupBox Header="Warunki stopu" Margin="0,0,0,10">
+                    <Grid Margin="5">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition/><RowDefinition/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Text="Bez poprawy:" Grid.Row="0" VerticalAlignment="Center"
+                                   ToolTip="Zatrzymaj po tylu rundach bez poprawy (0 = wyłączone)"/>
+                        <TextBox x:Name="TxtMaxNoImprove" Text="20" Grid.Row="0" Grid.Column="1" Margin="5,2"
+                                 ToolTip="Zatrzymaj po tylu rundach bez poprawy (0 = wyłączone)"/>
+
+                        <TextBlock Text="Timeout (min):" Grid.Row="1" VerticalAlignment="Center"
+                                   ToolTip="Maksymalny czas obliczeń w minutach (0 = bez limitu)"/>
+                        <TextBox x:Name="TxtTimeout" Text="0" Grid.Row="1" Grid.Column="1" Margin="5,2"
+                                 ToolTip="Maksymalny czas obliczeń w minutach (0 = bez limitu)"/>
+                    </Grid>
+                </GroupBox>
+
                 <!-- Start/Stop -->
                 <Button x:Name="BtnStart" Content="▶  Uruchom ACS" Click="BtnStart_Click"
                         Padding="8" FontSize="14" Background="#4CAF50" Foreground="White" Margin="0,0,0,5"/>
@@ -79,8 +102,20 @@
                 <GroupBox Header="Wynik">
                     <StackPanel Margin="5">
                         <TextBlock x:Name="TxtBestLength" Text="Najlepsza trasa: —" FontWeight="Bold" FontSize="14"/>
-                        <TextBlock x:Name="TxtOptimal" Text="Optimum: 520,527" Foreground="Gray"/>
-                        <TextBlock x:Name="TxtGap" Text="Gap: —" Foreground="Gray"/>
+                        <TextBlock x:Name="TxtElapsed" Text="" Foreground="Gray" Margin="0,2,0,0"/>
+
+                        <Grid Margin="0,5,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Optimum:" VerticalAlignment="Center" Foreground="Gray"/>
+                            <TextBox x:Name="TxtOptimalInput" Text="" Grid.Column="1" Margin="5,0,0,0"
+                                     ToolTip="Wpisz znane optimum (opcjonalne), np. 6656 dla dj38"/>
+                        </Grid>
+
+                        <TextBlock x:Name="TxtGap" Text="" Foreground="Gray" Margin="0,3,0,0"/>
+                        <TextBlock x:Name="TxtStopReason" Text="" Foreground="OrangeRed" Margin="0,3,0,0" TextWrapping="Wrap"/>
                         <Button x:Name="BtnSaveTour" Content="Zapisz trasę" Click="BtnSaveTour_Click"
                                 Padding="5" Margin="0,5,0,0" IsEnabled="False"/>
                     </StackPanel>
