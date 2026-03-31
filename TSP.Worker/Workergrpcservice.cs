@@ -24,7 +24,6 @@ public class WorkerGrpcService : TspWorker.TspWorkerBase
         Console.WriteLine($"[Worker] Otrzymano zadanie {request.TaskId}: " +
             $"{request.AntCount} mrówek, {request.Iterations} iteracji, {request.CityCount} miast");
 
-        // Uruchom ACS w tle
         _ = Task.Run(async () =>
         {
             try
@@ -50,7 +49,6 @@ public class WorkerGrpcService : TspWorker.TspWorkerBase
 
                 Console.WriteLine($"[Worker] Zadanie {request.TaskId} zakończone: {result.BestLength:F2}");
 
-                // Wyślij wynik do Mastera
                 using var channel = Grpc.Net.Client.GrpcChannel.ForAddress(_masterUrl);
                 var coordinator = new TspCoordinator.TspCoordinatorClient(channel);
 

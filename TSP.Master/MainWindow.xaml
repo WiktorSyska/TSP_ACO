@@ -27,6 +27,9 @@
                     <StackPanel Margin="5">
                         <TextBlock x:Name="TxtWorkerCount" Text="Połączonych: 0"/>
                         <ListBox x:Name="LstWorkers" Height="80" Margin="0,5,0,0"/>
+                        <CheckBox x:Name="ChkLocalWorker" Content="Ten komputer też liczy"
+                                  IsChecked="True" Margin="0,5,0,0"
+                                  ToolTip="Wbudowany worker — Master też wykonuje obliczenia"/>
                     </StackPanel>
                 </GroupBox>
 
@@ -130,12 +133,10 @@
                 <RowDefinition Height="150"/>
             </Grid.RowDefinitions>
 
-            <!-- Wizualizacja miast/trasy -->
             <Border Grid.Row="0" Background="#1a1a2e" Margin="5">
                 <Canvas x:Name="TourCanvas" ClipToBounds="True"/>
             </Border>
 
-            <!-- Log -->
             <ListBox x:Name="LstLog" Grid.Row="1" Margin="5" FontFamily="Consolas" FontSize="11"/>
         </Grid>
     </Grid>

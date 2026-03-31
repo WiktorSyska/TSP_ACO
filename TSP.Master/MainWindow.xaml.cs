@@ -23,7 +23,6 @@ public partial class MainWindow : Window
         RefreshWorkerList();
     }
 
-    // ── Load TSP File ──
     private void BtnLoadFile_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new OpenFileDialog
@@ -123,7 +122,6 @@ public partial class MainWindow : Window
         TxtElapsed.Text = $"Czas: {elapsed.TotalSeconds:F0}s";
     }
 
-    // ── Start ACS ──
     private void BtnStart_Click(object sender, RoutedEventArgs e)
     {
         if (_instance == null)
@@ -132,9 +130,11 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (App.Workers.Count == 0)
+        bool useLocal = ChkLocalWorker.IsChecked == true;
+
+        if (App.Workers.Count == 0 && !useLocal)
         {
-            MessageBox.Show("Brak połączonych Workerów!");
+            MessageBox.Show("Brak połączonych Workerów i lokalny worker wyłączony!");
             return;
         }
 
@@ -152,7 +152,8 @@ public partial class MainWindow : Window
             Xi = double.Parse(TxtXi.Text, CultureInfo.InvariantCulture),
             CandidateListSize = int.Parse(TxtCandidates.Text),
             MaxRoundsNoImprovement = maxNoImprove,
-            MaxTime = timeoutMin > 0 ? TimeSpan.FromMinutes(timeoutMin) : TimeSpan.Zero
+            MaxTime = timeoutMin > 0 ? TimeSpan.FromMinutes(timeoutMin) : TimeSpan.Zero,
+            UseLocalWorker = useLocal
         };
 
         MasterGrpcService.Coordinator = _coordinator;
@@ -168,10 +169,7 @@ public partial class MainWindow : Window
         _coordinator.OnNewBestFound += (path, length) =>
             Dispatcher.Invoke(() => DrawTour(path));
         _coordinator.OnStopped += reason =>
-            Dispatcher.Invoke(() =>
-            {
-                TxtStopReason.Text = reason;
-            });
+            Dispatcher.Invoke(() => TxtStopReason.Text = reason);
 
         BtnStart.IsEnabled = false;
         BtnStop.IsEnabled = true;
@@ -211,7 +209,6 @@ public partial class MainWindow : Window
         Log("Zatrzymywanie...");
     }
 
-    // ── Zapisz trasę ──
     private void BtnSaveTour_Click(object sender, RoutedEventArgs e)
     {
         if (_coordinator == null || _coordinator.GlobalBestPath.Length == 0) return;
@@ -239,7 +236,6 @@ public partial class MainWindow : Window
         }
     }
 
-    // ── Wizualizacja ──
     private void DrawCities()
     {
         if (_instance == null) return;

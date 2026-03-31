@@ -1,36 +1,24 @@
-﻿using TSP.Shared;
-
-namespace TSP.Worker;
+﻿namespace TSP.Shared;
 
 /// <summary>
 /// Ant Colony System (ACS) - Dorigo & Gambardella 1997
-/// Zoptymalizowany pod duże instancje (10 000+ miast):
-///   - Candidate lists (nearest neighbors) zamiast pełnej macierzy
-///   - Odległości liczone inline (brak macierzy n×n w pamięci)
-///   - Pseudo-random proportional rule (q0)
-///   - Local pheromone update (po każdym kroku mrówki)
-///   - Global pheromone update (tylko global-best)
-///   - 2-opt local search po każdej trasie
+/// Zoptymalizowany pod duże instancje (10 000+ miast).
+/// Wspólny kod dla Worker i wbudowanego local-worker w Master.
 /// </summary>
 public class AcsSolver
 {
-    // ── Parametry ACS (Dorigo & Gambardella 1997) ──
     private readonly double _beta;
     private readonly double _q0;
     private readonly double _rho;
     private readonly double _xi;
     private readonly int _candidateListSize;
 
-    // ── Dane instancji ──
     private double[] _cx = [];
     private double[] _cy = [];
     private int _n;
 
-    // ── Feromony (sparse) ──
     private double _tau0;
     private Dictionary<long, double> _pheromone = new();
-
-    // ── Candidate lists ──
     private int[][] _candidates = [];
 
     private readonly Random _rng = new();
@@ -49,7 +37,6 @@ public class AcsSolver
         _candidateListSize = candidateListSize;
     }
 
-    // ── Feromon (sparse) ──
     private long PheromoneKey(int i, int j) => i < j ? (long)i * _n + j : (long)j * _n + i;
 
     private double GetPheromone(int i, int j)
@@ -74,9 +61,6 @@ public class AcsSolver
         return Math.Sqrt(dx * dx + dy * dy);
     }
 
-    // ══════════════════════════════════════════════════════
-    //  SOLVE
-    // ══════════════════════════════════════════════════════
     public AcoResult Solve(TaskAssignment task)
     {
         _n = task.CityCount;
@@ -92,24 +76,20 @@ public class AcsSolver
             };
         }
 
-        // ── 1. Buduj candidate lists ──
         Console.WriteLine($"  [ACS] Budowanie candidate list ({_candidateListSize} sąsiadów) dla {_n} miast...");
         BuildCandidateLists();
 
-        // ── 2. Początkowy feromon: tau0 = 1 / (n * Lnn) ──
         var nnTour = NearestNeighborTour(0);
         double lnn = TourLength(nnTour);
         _tau0 = 1.0 / (_n * lnn);
         _pheromone.Clear();
         Console.WriteLine($"  [ACS] NN tour length = {lnn:F2}, tau0 = {_tau0:E4}");
 
-        // ── 3. Inicjuj globalnie najlepszą trasę z NN+2opt ──
         var globalBestPath = (int[])nnTour.Clone();
         ApplyTwoOpt(globalBestPath);
         double globalBestLength = TourLength(globalBestPath);
         Console.WriteLine($"  [ACS] NN+2opt start = {globalBestLength:F2}");
 
-        // ── 4. Pętla iteracji ACS ──
         int antCount = task.AntCount;
         int iterations = task.Iterations;
         int noImproveCount = 0;
@@ -133,7 +113,6 @@ public class AcsSolver
                 }
             }
 
-            // Global pheromone update — tylko global-best
             bool improved = false;
             if (iterBestLength < globalBestLength)
             {
@@ -168,9 +147,6 @@ public class AcsSolver
         };
     }
 
-    // ══════════════════════════════════════════════════════
-    //  Candidate Lists
-    // ══════════════════════════════════════════════════════
     private void BuildCandidateLists()
     {
         int k = Math.Min(_candidateListSize, _n - 1);
@@ -185,10 +161,6 @@ public class AcsSolver
                 if (j == i) continue;
                 dists[idx++] = (Distance(i, j), j);
             }
-
-            // Partial sort: potrzebujemy tylko k najmniejszych
-            // Dla małych k vs dużych n, Array.Sort jest ok (O(n log n))
-            // ale moglibyśmy użyć QuickSelect dla O(n) — zostawiamy sort dla prostoty
             Array.Sort(dists, (a, b) => a.dist.CompareTo(b.dist));
             _candidates[i] = new int[k];
             for (int c = 0; c < k; c++)
@@ -196,9 +168,6 @@ public class AcsSolver
         });
     }
 
-    // ══════════════════════════════════════════════════════
-    //  Nearest Neighbor
-    // ══════════════════════════════════════════════════════
     private int[] NearestNeighborTour(int start)
     {
         var tour = new int[_n];
@@ -226,9 +195,6 @@ public class AcsSolver
         return tour;
     }
 
-    // ══════════════════════════════════════════════════════
-    //  ACS Solution Construction
-    // ══════════════════════════════════════════════════════
     private int[] ConstructSolution()
     {
         var tour = new int[_n];
@@ -245,13 +211,11 @@ public class AcsSolver
             tour[step] = next;
             visited[next] = true;
 
-            // Local pheromone update (ACS)
             double tau = GetPheromone(current, next);
             double newTau = (1 - _xi) * tau + _xi * _tau0;
             SetPheromone(current, next, newTau);
         }
 
-        // Local update na zamykającej krawędzi
         {
             int last = tour[_n - 1], first = tour[0];
             double tau = GetPheromone(last, first);
@@ -265,7 +229,6 @@ public class AcsSolver
     private int AcsSelectNext(int current, bool[] visited)
     {
         double q = _rng.NextDouble();
-
         if (q <= _q0)
             return ExploitBest(current, visited);
         else
@@ -336,7 +299,6 @@ public class AcsSolver
                 if (probs[c] > 0) return cl[c];
         }
 
-        // Wszyscy kandydaci odwiedzeni — full scan
         sum = 0;
         var allProbs = new double[_n];
         for (int j = 0; j < _n; j++)
@@ -366,33 +328,21 @@ public class AcsSolver
         return -1;
     }
 
-    // ══════════════════════════════════════════════════════
-    //  Global Pheromone Update
-    // ══════════════════════════════════════════════════════
     private void GlobalPheromoneUpdate(int[] bestPath, double bestLength)
     {
         double deposit = 1.0 / bestLength;
-
         for (int i = 0; i < _n; i++)
         {
             int from = bestPath[i];
             int to = bestPath[(i + 1) % _n];
-
             double oldTau = GetPheromone(from, to);
             double newTau = (1 - _rho) * oldTau + _rho * deposit;
             SetPheromone(from, to, newTau);
         }
     }
 
-    // ══════════════════════════════════════════════════════
-    //  2-opt Local Search (poprawiony)
-    //  - Tablica position[] do O(1) lookup pozycji miasta
-    //  - Długość trasy przeliczana od nowa po zakończeniu
-    //    (eliminuje kumulację błędów numerycznych)
-    // ══════════════════════════════════════════════════════
     private void ApplyTwoOpt(int[] tour)
     {
-        // position[city] = index w tour
         var position = new int[_n];
         for (int i = 0; i < _n; i++)
             position[tour[i]] = i;
@@ -415,39 +365,28 @@ public class AcsSolver
                 foreach (int cj in _candidates[ci])
                 {
                     int j = position[cj];
-
-                    // j musi być > i+1, żeby segment [i+1..j] miał sens
-                    // Jeśli j <= i+1, pomijamy (brak segmentu do odwrócenia)
                     if (j <= i + 1) continue;
 
-                    // Dla j == _n-1, "j+1" to zamknięcie cyklu = tour[0]
                     int cj1 = tour[(j + 1) % _n];
 
-                    // Gain: usuwamy (ci—ci1) + (cj—cj1), dodajemy (ci—cj) + (ci1—cj1)
                     double oldEdges = dI + Distance(cj, cj1);
                     double newEdges = Distance(ci, cj) + Distance(ci1, cj1);
                     double gain = oldEdges - newEdges;
 
                     if (gain > 1e-10)
                     {
-                        // Odwróć segment [i+1 .. j]
                         int left = i + 1;
                         int right = j;
                         while (left < right)
                         {
-                            // Swap tour[left] i tour[right]
                             int tmp = tour[left];
                             tour[left] = tour[right];
                             tour[right] = tmp;
-
-                            // Zaktualizuj position[]
                             position[tour[left]] = left;
                             position[tour[right]] = right;
-
                             left++;
                             right--;
                         }
-                        // Jeśli left == right (środkowy element), position się nie zmienił
                         if (left == right)
                             position[tour[left]] = left;
 
@@ -458,9 +397,6 @@ public class AcsSolver
         }
     }
 
-    // ══════════════════════════════════════════════════════
-    //  Tour Length
-    // ══════════════════════════════════════════════════════
     private double TourLength(int[] tour)
     {
         double total = 0;
@@ -471,9 +407,6 @@ public class AcsSolver
     }
 }
 
-/// <summary>
-/// Dane zadania przekazywane do solvera.
-/// </summary>
 public class TaskAssignment
 {
     public int CityCount { get; set; }
