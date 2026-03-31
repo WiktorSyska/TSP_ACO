@@ -36,8 +36,7 @@ public partial class App : Application
             GrpcHost.MapGrpcService<MasterGrpcService>();
 
             await GrpcHost.StartAsync();
-
-            // ── Uruchom UDP broadcast discovery ──
+            
             _discoveryCts = new CancellationTokenSource();
             _ = Task.Run(() => BroadcastDiscoveryLoop(_discoveryCts.Token));
 
@@ -52,11 +51,7 @@ public partial class App : Application
             MessageBox.Show($"Błąd startu: {ex.Message}\n{ex.InnerException?.Message}");
         }
     }
-
-    /// <summary>
-    /// Co 3 sekundy wysyła broadcast UDP z adresem Mastera.
-    /// Każdy Worker w sieci LAN odbiera i automatycznie się rejestruje.
-    /// </summary>
+    
     private async Task BroadcastDiscoveryLoop(CancellationToken ct)
     {
         var masterIp = DiscoveryProtocol.GetLocalLanIp();

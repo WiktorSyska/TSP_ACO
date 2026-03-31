@@ -125,8 +125,7 @@
                 </GroupBox>
             </StackPanel>
         </ScrollViewer>
-
-        <!-- Canvas wizualizacji + Log -->
+        
         <Grid Grid.Column="1">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*"/>

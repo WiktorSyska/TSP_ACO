@@ -7,7 +7,7 @@ public class MasterGrpcService : TspCoordinator.TspCoordinatorBase
 {
     private readonly WorkerManager _workers;
 
-    // Ustawiane po stworzeniu koordynatora
+
     public static TaskCoordinator? Coordinator { get; set; }
 
     public MasterGrpcService(WorkerManager workers)

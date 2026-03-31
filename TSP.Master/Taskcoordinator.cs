@@ -3,20 +3,14 @@ using TSP.Shared;
 
 namespace TSP.Master;
 
-/// <summary>
-/// Koordynator rozproszonego ACS.
-/// Każda runda rozsyła zadania do:
-///   - zdalnych Workerów (gRPC)
-///   - wbudowanego LocalWorker (in-process, komputer Mastera)
-/// </summary>
+
 public class TaskCoordinator
 {
     private readonly WorkerManager _workers;
     private readonly TspInstance _instance;
     private readonly LocalWorker _localWorker = new();
     private readonly object _resultLock = new();
-
-    // Parametry algorytmu
+    
     public int TotalAntsPerRound { get; set; } = 10;
     public int TotalRounds { get; set; } = 100;
     public double Beta { get; set; } = 2.0;
@@ -25,15 +19,12 @@ public class TaskCoordinator
     public double Xi { get; set; } = 0.1;
     public int CandidateListSize { get; set; } = 20;
     public int IterationsPerWorker { get; set; } = 20;
-
-    /// <summary>Czy komputer Mastera też liczy (domyślnie true).</summary>
+    
     public bool UseLocalWorker { get; set; } = true;
-
-    // Warunki stopu
+    
     public int MaxRoundsNoImprovement { get; set; } = 0;
     public TimeSpan MaxTime { get; set; } = TimeSpan.Zero;
-
-    // Stan
+    
     private int[] _globalBestPath = [];
     private double _globalBestLength = double.MaxValue;
     private int _resultsReceived;
@@ -97,8 +88,7 @@ public class TaskCoordinator
         for (int round = 0; round < TotalRounds; round++)
         {
             if (ct.IsCancellationRequested) break;
-
-            // Sprawdź timeout
+            
             if (MaxTime > TimeSpan.Zero && (DateTime.UtcNow - startTime) >= MaxTime)
             {
                 var reason = $"Timeout ({MaxTime.TotalMinutes:F1} min) — zatrzymuję po rundzie {round}.";
@@ -125,8 +115,7 @@ public class TaskCoordinator
             _roundComplete = new TaskCompletionSource<bool>();
 
             var taskId = $"round-{round}";
-
-            // Przygotuj bazowy request
+            
             TaskRequest MakeRequest(string suffix) => new()
             {
                 TaskId = $"{taskId}-{suffix}",
@@ -141,14 +130,12 @@ public class TaskCoordinator
                 CitiesX = { _instance.X },
                 CitiesY = { _instance.Y }
             };
-
-            // Wyślij do zdalnych Workerów
+            
             foreach (var worker in remoteWorkers)
             {
                 _ = SendTaskToWorker(worker, MakeRequest(worker.WorkerId));
             }
-
-            // Wyślij do lokalnego Workera (in-process)
+            
             if (UseLocalWorker)
             {
                 _ = Task.Run(() =>
@@ -170,8 +157,7 @@ public class TaskCoordinator
                     }
                 }, ct);
             }
-
-            // Czekaj na wyniki
+            
             var timeout = Task.Delay(TimeSpan.FromMinutes(30), ct);
             var completed = await Task.WhenAny(_roundComplete.Task, timeout);
 
@@ -191,8 +177,7 @@ public class TaskCoordinator
             Log($"Runda {round}/{TotalRounds}: best={_globalBestLength:F2}  " +
                 $"bez poprawy={roundsWithoutImprovement}  " +
                 $"czas={elapsed.TotalSeconds:F0}s  workerów={totalWorkers}");
-
-            // Early stop
+            
             if (MaxRoundsNoImprovement > 0 && roundsWithoutImprovement >= MaxRoundsNoImprovement)
             {
                 var reason = $"Brak poprawy od {MaxRoundsNoImprovement} rund — zatrzymuję.";

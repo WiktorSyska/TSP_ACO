@@ -76,13 +76,8 @@ _ = Task.Run(() => ListenForMasterBroadcasts(workerId, workerIp, workerPort));
 Console.WriteLine("[Worker] Oczekuję na zadania... (Ctrl+C żeby zakończyć)");
 await app.WaitForShutdownAsync();
 
-// ═══════════════════════════════════════════════════════
-//  Funkcje pomocnicze
-// ═══════════════════════════════════════════════════════
 
-/// <summary>
-/// Czeka na pierwszy broadcast UDP od Mastera i zwraca jego URL.
-/// </summary>
+
 static async Task<string> DiscoverMasterAsync(int timeoutSeconds = 60)
 {
     using var udp = new UdpClient();
@@ -118,9 +113,7 @@ static async Task<string> DiscoverMasterAsync(int timeoutSeconds = 60)
         "lub podaj adres ręcznie: --master http://IP:5000");
 }
 
-/// <summary>
-/// Rejestruje Workera u Mastera przez gRPC.
-/// </summary>
+
 static async Task RegisterWithMaster(string masterUrl, string workerId, string workerIp, int workerPort)
 {
     try
@@ -143,10 +136,7 @@ static async Task RegisterWithMaster(string masterUrl, string workerId, string w
     }
 }
 
-/// <summary>
-/// W tle nasłuchuje broadcast-ów Mastera.
-/// Jeśli Master się zrestartuje, Worker automatycznie się ponownie zarejestruje.
-/// </summary>
+
 static async Task ListenForMasterBroadcasts(string workerId, string workerIp, int workerPort)
 {
     string? lastKnownMaster = null;

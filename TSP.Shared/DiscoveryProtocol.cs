@@ -5,13 +5,11 @@ using System.Text.Json;
 
 namespace TSP.Shared;
 
-/// <summary>
-/// Prosty protokół auto-discovery oparty na UDP broadcast.
-/// Master co kilka sekund rozgłasza swój adres w sieci LAN.
-/// Worker nasłuchuje i automatycznie się rejestruje.
-/// 
-/// Format wiadomości: JSON { "Type": "MASTER_ANNOUNCE", "Address": "192.168.1.99", "Port": 5000 }
-/// </summary>
+
+// Prosty protokół auto-discovery oparty na UDP broadcast.
+// Master co kilka sekund rozgłasza swój adres w sieci LAN.
+// Worker nasłuchuje i automatycznie się rejestruje.
+
 public static class DiscoveryProtocol
 {
     public const int DiscoveryPort = 9999;
@@ -23,16 +21,13 @@ public static class DiscoveryProtocol
         public string Address { get; set; } = "";
         public int Port { get; set; }
     }
-
-    /// <summary>
-    /// Wykrywa lokalny adres IP w sieci LAN (trick z UDP connect).
-    /// </summary>
+    
+    // Wykrywa lokalny adres IP w sieci LAN (trick z UDP connect).
     public static string GetLocalLanIp()
     {
         try
         {
             using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-            // Nie wysyła żadnych danych — tylko wymusza przypisanie lokalnego IP
             socket.Connect("8.8.8.8", 80);
             var endpoint = socket.LocalEndPoint as IPEndPoint;
             return endpoint?.Address.ToString() ?? "127.0.0.1";
@@ -43,17 +38,13 @@ public static class DiscoveryProtocol
         }
     }
 
-    /// <summary>
-    /// Serializuje wiadomość announce do bajtów UTF-8.
-    /// </summary>
+
     public static byte[] Serialize(AnnounceMessage msg)
     {
         return Encoding.UTF8.GetBytes(JsonSerializer.Serialize(msg));
     }
 
-    /// <summary>
-    /// Deserializuje wiadomość announce z bajtów UTF-8. Zwraca null jeśli niepoprawna.
-    /// </summary>
+
     public static AnnounceMessage? Deserialize(byte[] data, int length)
     {
         try

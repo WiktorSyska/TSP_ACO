@@ -2,11 +2,7 @@
 
 namespace TSP.Master;
 
-/// <summary>
-/// Wbudowany Worker działający w procesie Mastera.
-/// Nie wymaga gRPC — bezpośrednio wywołuje solver i oddaje wynik do TaskCoordinator.
-/// Dzięki temu komputer Mastera też bierze udział w obliczeniach.
-/// </summary>
+
 public class LocalWorker
 {
     private readonly string _workerId;
@@ -18,10 +14,7 @@ public class LocalWorker
 
     public string WorkerId => _workerId;
 
-    /// <summary>
-    /// Wykonuje zadanie ACS lokalnie i zwraca wynik.
-    /// Uruchamiane jako Task.Run() przez TaskCoordinator.
-    /// </summary>
+
     public TaskResult Execute(TaskRequest request)
     {
         Console.WriteLine($"[LocalWorker] Zadanie {request.TaskId}: " +

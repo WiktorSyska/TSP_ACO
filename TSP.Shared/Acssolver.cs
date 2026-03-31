@@ -1,10 +1,5 @@
 ﻿namespace TSP.Shared;
 
-/// <summary>
-/// Ant Colony System (ACS) - Dorigo & Gambardella 1997
-/// Zoptymalizowany pod duże instancje (10 000+ miast).
-/// Wspólny kod dla Worker i wbudowanego local-worker w Master.
-/// </summary>
 public class AcsSolver
 {
     private readonly double _beta;
@@ -77,6 +72,7 @@ public class AcsSolver
         }
 
         Console.WriteLine($"  [ACS] Budowanie candidate list ({_candidateListSize} sąsiadów) dla {_n} miast...");
+        
         BuildCandidateLists();
 
         var nnTour = NearestNeighborTour(0);

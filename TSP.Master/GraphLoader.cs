@@ -13,10 +13,7 @@ public class TspInstance
 
 public static class GraphLoader
 {
-    /// <summary>
-    /// Ładuje plik w formacie TSPLIB (EUC_2D).
-    /// Obsługuje fi10639.tsp i inne standardowe pliki.
-    /// </summary>
+
     public static TspInstance LoadFromFile(string path)
     {
         var xs = new List<double>();
@@ -67,9 +64,7 @@ public static class GraphLoader
         };
     }
 
-    /// <summary>
-    /// Oblicza długość trasy.
-    /// </summary>
+
     public static double TourLength(int[] tour, double[] cx, double[] cy)
     {
         double total = 0;
