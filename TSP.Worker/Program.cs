@@ -31,10 +31,12 @@ for (int i = 0; i < args.Length; i++)
 
 var workerId = $"worker-{Environment.MachineName}-{Guid.NewGuid().ToString()[..4]}";
 var workerIp = workerIpOverride ?? DiscoveryProtocol.GetLocalLanIp();
+int cpuCores = Environment.ProcessorCount;
 
 Console.WriteLine($"[Worker] ID:       {workerId}");
 Console.WriteLine($"[Worker] IP:       {workerIp}");
 Console.WriteLine($"[Worker] Port:     {workerPort}");
+Console.WriteLine($"[Worker] Rdzenie:  {cpuCores}");
 
 AppContext.SetSwitch(
     "System.Net.Http.SocketsHttpHandler.Http2UnencryptedSupport", true);
@@ -68,15 +70,17 @@ await app.StartAsync();
 Console.WriteLine($"[Worker] Serwer gRPC działa na porcie {workerPort}");
 
 // ── Rejestracja u Mastera ──
-await RegisterWithMaster(masterUrl, workerId, workerIp, workerPort);
+await RegisterWithMaster(masterUrl, workerId, workerIp, workerPort, cpuCores);
 
 // ── Nasłuchuj dalszych broadcast-ów (re-rejestracja po restarcie Mastera) ──
-_ = Task.Run(() => ListenForMasterBroadcasts(workerId, workerIp, workerPort));
+_ = Task.Run(() => ListenForMasterBroadcasts(workerId, workerIp, workerPort, cpuCores));
 
 Console.WriteLine("[Worker] Oczekuję na zadania... (Ctrl+C żeby zakończyć)");
 await app.WaitForShutdownAsync();
 
-
+// ═══════════════════════════════════════════════════════
+//  Funkcje pomocnicze
+// ═══════════════════════════════════════════════════════
 
 static async Task<string> DiscoverMasterAsync(int timeoutSeconds = 60)
 {
@@ -113,8 +117,8 @@ static async Task<string> DiscoverMasterAsync(int timeoutSeconds = 60)
         "lub podaj adres ręcznie: --master http://IP:5000");
 }
 
-
-static async Task RegisterWithMaster(string masterUrl, string workerId, string workerIp, int workerPort)
+static async Task RegisterWithMaster(string masterUrl, string workerId,
+    string workerIp, int workerPort, int cpuCores)
 {
     try
     {
@@ -125,7 +129,8 @@ static async Task RegisterWithMaster(string masterUrl, string workerId, string w
         {
             WorkerId = workerId,
             Address = workerIp,
-            Port = workerPort
+            Port = workerPort,
+            CpuCores = cpuCores
         });
 
         Console.WriteLine($"[Worker] Rejestracja: {response.Message}");
@@ -136,8 +141,8 @@ static async Task RegisterWithMaster(string masterUrl, string workerId, string w
     }
 }
 
-
-static async Task ListenForMasterBroadcasts(string workerId, string workerIp, int workerPort)
+static async Task ListenForMasterBroadcasts(string workerId, string workerIp,
+    int workerPort, int cpuCores)
 {
     string? lastKnownMaster = null;
 
@@ -155,12 +160,11 @@ static async Task ListenForMasterBroadcasts(string workerId, string workerIp, in
 
             var newMasterUrl = $"http://{msg.Address}:{msg.Port}";
 
-            // Jeśli Master się zmienił (inny adres lub restart) — zarejestruj się ponownie
             if (newMasterUrl != lastKnownMaster)
             {
                 Console.WriteLine($"[Worker] Nowy/zmieniony Master: {newMasterUrl} — rejestruję się...");
                 lastKnownMaster = newMasterUrl;
-                await RegisterWithMaster(newMasterUrl, workerId, workerIp, workerPort);
+                await RegisterWithMaster(newMasterUrl, workerId, workerIp, workerPort, cpuCores);
             }
         }
         catch (Exception ex)

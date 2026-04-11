@@ -2,7 +2,12 @@
 
 namespace TSP.Master;
 
-
+/// <summary>
+/// Wbudowany Worker działający w procesie Mastera.
+/// Nie wymaga gRPC — bezpośrednio wywołuje solver i oddaje wynik do TaskCoordinator.
+/// Dzięki temu komputer Mastera też bierze udział w obliczeniach.
+/// Używa wszystkich dostępnych rdzeni CPU.
+/// </summary>
 public class LocalWorker
 {
     private readonly string _workerId;
@@ -14,11 +19,20 @@ public class LocalWorker
 
     public string WorkerId => _workerId;
 
-
+    /// <summary>
+    /// Wykonuje zadanie ACS lokalnie i zwraca wynik.
+    /// Uruchamiane jako Task.Run() przez TaskCoordinator.
+    /// Mrówki pracują równolegle na wszystkich rdzeniach CPU.
+    /// </summary>
     public TaskResult Execute(TaskRequest request)
     {
+        int threadCount = request.ThreadCount > 0
+            ? request.ThreadCount
+            : Environment.ProcessorCount;
+
         Console.WriteLine($"[LocalWorker] Zadanie {request.TaskId}: " +
-                          $"{request.AntCount} mrówek, {request.Iterations} iteracji, {request.CityCount} miast");
+                          $"{request.AntCount} mrówek, {request.Iterations} iteracji, " +
+                          $"{request.CityCount} miast, {threadCount} wątków CPU");
 
         var task = new TaskAssignment
         {
@@ -34,18 +48,21 @@ public class LocalWorker
             q0: request.Q0 > 0 ? request.Q0 : 0.9,
             rho: request.Rho > 0 ? request.Rho : 0.1,
             xi: request.Xi > 0 ? request.Xi : 0.1,
-            candidateListSize: request.CandidateListSize > 0 ? request.CandidateListSize : 20
+            candidateListSize: request.CandidateListSize > 0 ? request.CandidateListSize : 20,
+            threadCount: threadCount
         );
 
         var result = solver.Solve(task);
 
-        Console.WriteLine($"[LocalWorker] Zadanie {request.TaskId} zakończone: {result.BestLength:F2}");
+        Console.WriteLine($"[LocalWorker] Zadanie {request.TaskId} zakończone: " +
+            $"{result.BestLength:F2} (wątki: {result.ThreadsUsed})");
 
         var taskResult = new TaskResult
         {
             TaskId = request.TaskId,
             WorkerId = _workerId,
             BestLength = result.BestLength,
+            ThreadsUsed = result.ThreadsUsed
         };
         taskResult.BestPath.AddRange(result.BestPath);
 

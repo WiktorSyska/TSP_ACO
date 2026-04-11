@@ -303,10 +303,11 @@ public partial class MainWindow : Window
     private void RefreshWorkerList()
     {
         var workers = App.Workers.GetAll();
-        TxtWorkerCount.Text = $"Połączonych: {workers.Count}";
+        int totalCores = App.Workers.TotalCpuCores;
+        TxtWorkerCount.Text = $"Połączonych: {workers.Count}  (rdzenie: {totalCores})";
         LstWorkers.Items.Clear();
         foreach (var w in workers)
-            LstWorkers.Items.Add($"{w.WorkerId} @ {w.Address}:{w.Port}");
+            LstWorkers.Items.Add($"{w.WorkerId} @ {w.Address}:{w.Port}  [{w.CpuCores} CPU]");
     }
 
     private void Log(string msg)

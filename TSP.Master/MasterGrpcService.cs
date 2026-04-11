@@ -7,7 +7,7 @@ public class MasterGrpcService : TspCoordinator.TspCoordinatorBase
 {
     private readonly WorkerManager _workers;
 
-
+    // Ustawiane po stworzeniu koordynatora
     public static TaskCoordinator? Coordinator { get; set; }
 
     public MasterGrpcService(WorkerManager workers)
@@ -22,10 +22,12 @@ public class MasterGrpcService : TspCoordinator.TspCoordinatorBase
         {
             WorkerId = request.WorkerId,
             Address = request.Address,
-            Port = request.Port
+            Port = request.Port,
+            CpuCores = request.CpuCores > 0 ? request.CpuCores : 1
         });
 
-        Console.WriteLine($"[Master] Worker zarejestrowany: {request.WorkerId} @ {request.Address}:{request.Port}");
+        Console.WriteLine($"[Master] Worker zarejestrowany: {request.WorkerId} " +
+                          $"@ {request.Address}:{request.Port} ({request.CpuCores} rdzeni CPU)");
 
         return Task.FromResult(new RegisterResponse
         {
@@ -37,7 +39,8 @@ public class MasterGrpcService : TspCoordinator.TspCoordinatorBase
     public override Task<Ack> SubmitResult(
         TaskResult request, ServerCallContext context)
     {
-        Console.WriteLine($"[Master] Wynik od {request.WorkerId}: {request.BestLength:F2}");
+        Console.WriteLine($"[Master] Wynik od {request.WorkerId}: {request.BestLength:F2} " +
+                          $"(wątki: {request.ThreadsUsed})");
 
         Coordinator?.ReceiveResult(request);
 

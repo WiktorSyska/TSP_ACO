@@ -5,6 +5,7 @@ public class WorkerInfo
     public string WorkerId { get; set; } = "";
     public string Address { get; set; } = "";
     public int Port { get; set; }
+    public int CpuCores { get; set; }
 }
 
 public class WorkerManager
@@ -32,5 +33,11 @@ public class WorkerManager
     public int Count
     {
         get { lock (_lock) return _workers.Count; }
+    }
+
+    /// <summary>Suma rdzeni CPU wszystkich zarejestrowanych Workerów.</summary>
+    public int TotalCpuCores
+    {
+        get { lock (_lock) return _workers.Sum(w => w.CpuCores); }
     }
 }

@@ -1,5 +1,13 @@
 ﻿namespace TSP.Shared;
 
+/// <summary>
+/// Ant Colony System (ACS) - Dorigo & Gambardella 1997
+/// Zoptymalizowany pod duże instancje (10 000+ miast).
+/// Wspólny kod dla Worker i wbudowanego local-worker w Master.
+/// 
+/// Wielowątkowość: mrówki w każdej iteracji uruchamiane równolegle
+/// na wielu wątkach CPU (Parallel.For z konfiguracją MaxDegreeOfParallelism).
+/// </summary>
 public class AcsSolver
 {
     private readonly double _beta;
@@ -7,6 +15,7 @@ public class AcsSolver
     private readonly double _rho;
     private readonly double _xi;
     private readonly int _candidateListSize;
+    private readonly int _threadCount;
 
     private double[] _cx = [];
     private double[] _cy = [];
@@ -14,39 +23,55 @@ public class AcsSolver
 
     private double _tau0;
     private Dictionary<long, double> _pheromone = new();
+    private readonly object _pheromoneLock = new();
     private int[][] _candidates = [];
 
-    private readonly Random _rng = new();
+    // ThreadLocal RNG — każdy wątek ma swój generator
+    private readonly ThreadLocal<Random> _rng = new(() => new Random(
+        Interlocked.Increment(ref _seedCounter) + Environment.TickCount));
+    private static int _seedCounter;
 
     public AcsSolver(
         double beta = 2.0,
         double q0 = 0.9,
         double rho = 0.1,
         double xi = 0.1,
-        int candidateListSize = 20)
+        int candidateListSize = 20,
+        int threadCount = 0)
     {
         _beta = beta;
         _q0 = q0;
         _rho = rho;
         _xi = xi;
         _candidateListSize = candidateListSize;
+        // 0 = auto: użyj wszystkich dostępnych rdzeni
+        _threadCount = threadCount > 0 ? threadCount : Environment.ProcessorCount;
     }
+
+    /// <summary>Ile wątków faktycznie zostanie użytych.</summary>
+    public int EffectiveThreadCount => _threadCount;
 
     private long PheromoneKey(int i, int j) => i < j ? (long)i * _n + j : (long)j * _n + i;
 
     private double GetPheromone(int i, int j)
     {
         var key = PheromoneKey(i, j);
-        return _pheromone.TryGetValue(key, out var val) ? val : _tau0;
+        lock (_pheromoneLock)
+        {
+            return _pheromone.TryGetValue(key, out var val) ? val : _tau0;
+        }
     }
 
     private void SetPheromone(int i, int j, double val)
     {
         var key = PheromoneKey(i, j);
-        if (Math.Abs(val - _tau0) < _tau0 * 1e-6)
-            _pheromone.Remove(key);
-        else
-            _pheromone[key] = val;
+        lock (_pheromoneLock)
+        {
+            if (Math.Abs(val - _tau0) < _tau0 * 1e-6)
+                _pheromone.Remove(key);
+            else
+                _pheromone[key] = val;
+        }
     }
 
     private double Distance(int i, int j)
@@ -54,6 +79,20 @@ public class AcsSolver
         double dx = _cx[i] - _cx[j];
         double dy = _cy[i] - _cy[j];
         return Math.Sqrt(dx * dx + dy * dy);
+    }
+
+    /// <summary>
+    /// Wstrzyknięcie globalnie najlepszej trasy od Mastera.
+    /// Pozwala Workerowi korzystać z informacji od innych Workerów.
+    /// Wywoływane przez SyncBest RPC między rundami.
+    /// </summary>
+    public void InjectGlobalBest(int[] bestPath, double bestLength)
+    {
+        if (bestPath.Length != _n || bestLength <= 0) return;
+
+        // Aktualizuj feromony na globalnie najlepszej trasie
+        GlobalPheromoneUpdate(bestPath, bestLength);
+        Console.WriteLine($"  [ACS] Wstrzyknięto global best ({bestLength:F2}) do feromonów");
     }
 
     public AcoResult Solve(TaskAssignment task)
@@ -67,12 +106,13 @@ public class AcsSolver
             return new AcoResult
             {
                 BestPath = Enumerable.Range(0, _n).ToList(),
-                BestLength = 0
+                BestLength = 0,
+                ThreadsUsed = 1
             };
         }
 
+        Console.WriteLine($"  [ACS] Wątki CPU: {_threadCount} (dostępne rdzenie: {Environment.ProcessorCount})");
         Console.WriteLine($"  [ACS] Budowanie candidate list ({_candidateListSize} sąsiadów) dla {_n} miast...");
-        
         BuildCandidateLists();
 
         var nnTour = NearestNeighborTour(0);
@@ -91,21 +131,37 @@ public class AcsSolver
         int noImproveCount = 0;
         int maxNoImprove = Math.Max(50, iterations / 5);
 
+        var parallelOptions = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = _threadCount
+        };
+
         for (int iter = 0; iter < iterations; iter++)
         {
+            // ═══════════════════════════════════════════════════
+            // Równoległe konstruowanie rozwiązań przez mrówki
+            // Każda mrówka działa na osobnym wątku CPU
+            // ═══════════════════════════════════════════════════
+            var antResults = new (int[] path, double length)[antCount];
+
+            Parallel.For(0, antCount, parallelOptions, ant =>
+            {
+                var path = ConstructSolution();
+                ApplyTwoOpt(path);
+                double length = TourLength(path);
+                antResults[ant] = (path, length);
+            });
+
+            // Znajdź najlepszy wynik z tej iteracji
             double iterBestLength = double.MaxValue;
             int[] iterBestPath = [];
 
             for (int ant = 0; ant < antCount; ant++)
             {
-                var path = ConstructSolution();
-                ApplyTwoOpt(path);
-                double length = TourLength(path);
-
-                if (length < iterBestLength)
+                if (antResults[ant].length < iterBestLength)
                 {
-                    iterBestLength = length;
-                    iterBestPath = path;
+                    iterBestLength = antResults[ant].length;
+                    iterBestPath = antResults[ant].path;
                 }
             }
 
@@ -126,7 +182,8 @@ public class AcsSolver
 
             if (iter % 5 == 0 || improved)
             {
-                Console.WriteLine($"  [ACS] Iter {iter}/{iterations}  best={globalBestLength:F2}  iterBest={iterBestLength:F2}  pheromoneEntries={_pheromone.Count}");
+                Console.WriteLine($"  [ACS] Iter {iter}/{iterations}  best={globalBestLength:F2}  " +
+                    $"iterBest={iterBestLength:F2}  threads={_threadCount}  pheromoneEntries={_pheromone.Count}");
             }
 
             if (noImproveCount >= maxNoImprove)
@@ -139,7 +196,8 @@ public class AcsSolver
         return new AcoResult
         {
             BestPath = globalBestPath.ToList(),
-            BestLength = globalBestLength
+            BestLength = globalBestLength,
+            ThreadsUsed = _threadCount
         };
     }
 
@@ -193,20 +251,22 @@ public class AcsSolver
 
     private int[] ConstructSolution()
     {
+        var rng = _rng.Value!;
         var tour = new int[_n];
         var visited = new bool[_n];
 
-        int start = _rng.Next(_n);
+        int start = rng.Next(_n);
         tour[0] = start;
         visited[start] = true;
 
         for (int step = 1; step < _n; step++)
         {
             int current = tour[step - 1];
-            int next = AcsSelectNext(current, visited);
+            int next = AcsSelectNext(current, visited, rng);
             tour[step] = next;
             visited[next] = true;
 
+            // Lokalna aktualizacja feromonu (thread-safe przez lock w SetPheromone)
             double tau = GetPheromone(current, next);
             double newTau = (1 - _xi) * tau + _xi * _tau0;
             SetPheromone(current, next, newTau);
@@ -222,13 +282,13 @@ public class AcsSolver
         return tour;
     }
 
-    private int AcsSelectNext(int current, bool[] visited)
+    private int AcsSelectNext(int current, bool[] visited, Random rng)
     {
-        double q = _rng.NextDouble();
+        double q = rng.NextDouble();
         if (q <= _q0)
             return ExploitBest(current, visited);
         else
-            return ExploreProportional(current, visited);
+            return ExploreProportional(current, visited, rng);
     }
 
     private int ExploitBest(int current, bool[] visited)
@@ -262,7 +322,7 @@ public class AcsSolver
         return bestCity;
     }
 
-    private int ExploreProportional(int current, bool[] visited)
+    private int ExploreProportional(int current, bool[] visited, Random rng)
     {
         double sum = 0;
         var cl = _candidates[current];
@@ -283,7 +343,7 @@ public class AcsSolver
 
         if (validCount > 0 && sum > 0)
         {
-            double r = _rng.NextDouble() * sum;
+            double r = rng.NextDouble() * sum;
             double cumulative = 0;
             for (int c = 0; c < cl.Length; c++)
             {
@@ -309,7 +369,7 @@ public class AcsSolver
 
         if (sum > 0)
         {
-            double r = _rng.NextDouble() * sum;
+            double r = rng.NextDouble() * sum;
             double cumulative = 0;
             for (int j = 0; j < _n; j++)
             {
@@ -327,13 +387,20 @@ public class AcsSolver
     private void GlobalPheromoneUpdate(int[] bestPath, double bestLength)
     {
         double deposit = 1.0 / bestLength;
-        for (int i = 0; i < _n; i++)
+        lock (_pheromoneLock)
         {
-            int from = bestPath[i];
-            int to = bestPath[(i + 1) % _n];
-            double oldTau = GetPheromone(from, to);
-            double newTau = (1 - _rho) * oldTau + _rho * deposit;
-            SetPheromone(from, to, newTau);
+            for (int i = 0; i < _n; i++)
+            {
+                int from = bestPath[i];
+                int to = bestPath[(i + 1) % _n];
+                var key = PheromoneKey(from, to);
+                double oldTau = _pheromone.TryGetValue(key, out var val) ? val : _tau0;
+                double newTau = (1 - _rho) * oldTau + _rho * deposit;
+                if (Math.Abs(newTau - _tau0) < _tau0 * 1e-6)
+                    _pheromone.Remove(key);
+                else
+                    _pheromone[key] = newTau;
+            }
         }
     }
 
@@ -416,4 +483,5 @@ public class AcoResult
 {
     public List<int> BestPath { get; set; } = new();
     public double BestLength { get; set; } = double.MaxValue;
+    public int ThreadsUsed { get; set; } = 1;
 }

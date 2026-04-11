@@ -2,22 +2,25 @@ syntax = "proto3";
 option csharp_namespace = "TSP.Shared";
 package tsp;
 
-
+// Master nasłuchuje — Worker się rejestruje i wysyła wyniki
 service TspCoordinator {
   rpc RegisterWorker (RegisterRequest)  returns (RegisterResponse);
   rpc SubmitResult   (TaskResult)       returns (Ack);
   rpc ReportProgress (ProgressReport)   returns (Ack);
 }
 
+// Worker nasłuchuje — Master wysyła zadania
 service TspWorker {
   rpc AssignTask (TaskRequest) returns (Ack);
   rpc Ping       (PingRequest) returns (Ack);
+  rpc SyncBest   (SyncBestRequest) returns (Ack);
 }
 
 message RegisterRequest {
   string worker_id = 1;
   string address   = 2;
   int32  port      = 3;
+  int32  cpu_cores = 4;  // Worker zgłasza ile ma rdzeni
 }
 
 message RegisterResponse {
@@ -25,19 +28,23 @@ message RegisterResponse {
   string message  = 2;
 }
 
+// Zadanie: przesyłamy WSPÓŁRZĘDNE miast (nie macierz odległości!)
+// Dla 10639 miast: 2 * 10639 doubles = ~170 KB vs macierz = 900 MB
 message TaskRequest {
   string          task_id     = 1;
   int32           ant_count   = 2;
   int32           iterations  = 3;
   int32           city_count  = 4;
-  repeated double cities_x    = 5;  
-  repeated double cities_y    = 6;  
+  repeated double cities_x    = 5;  // współrzędne X
+  repeated double cities_y    = 6;  // współrzędne Y
 
-  double beta               = 7;   
-  double q0                 = 8;   
-  double rho                = 9;   
-  double xi                 = 10;  
-  int32  candidate_list_size = 11; 
+  // Parametry ACS
+  double beta               = 7;   // wpływ odległości (domyślnie 2)
+  double q0                 = 8;   // próg exploit/explore (domyślnie 0.9)
+  double rho                = 9;   // global evaporation (domyślnie 0.1)
+  double xi                 = 10;  // local decay (domyślnie 0.1)
+  int32  candidate_list_size = 11; // k-nearest (domyślnie 20)
+  int32  thread_count       = 12;  // 0 = auto (Environment.ProcessorCount)
 }
 
 message TaskResult {
@@ -45,6 +52,7 @@ message TaskResult {
   string          worker_id   = 2;
   repeated int32  best_path   = 3;
   double          best_length = 4;
+  int32  threads_used         = 5;  // ile wątków użyto
 }
 
 message ProgressReport {
@@ -52,6 +60,12 @@ message ProgressReport {
   string worker_id    = 2;
   int32  iteration    = 3;
   double best_length  = 4;
+}
+
+// Master → Worker: synchronizacja najlepszej globalnej trasy między rundami
+message SyncBestRequest {
+  repeated int32 best_path   = 1;
+  double         best_length = 2;
 }
 
 message PingRequest {
