@@ -46,10 +46,11 @@
                             <RowDefinition/><RowDefinition/>
                         </Grid.RowDefinitions>
 
-                        <TextBlock Text="Mrówki/rundę:" Grid.Row="0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Mrówki/zadanie:" Grid.Row="0" VerticalAlignment="Center"/>
                         <TextBox x:Name="TxtAnts" Text="10" Grid.Row="0" Grid.Column="1" Margin="5,2"/>
 
-                        <TextBlock Text="Rundy:" Grid.Row="1" VerticalAlignment="Center"/>
+                        <TextBlock Text="Maks. wyników:" Grid.Row="1" VerticalAlignment="Center"
+                                   ToolTip="Łączna liczba wyników od Workerów do zakończenia"/>
                         <TextBox x:Name="TxtRounds" Text="100" Grid.Row="1" Grid.Column="1" Margin="5,2"/>
 
                         <TextBlock Text="Iteracje/worker:" Grid.Row="2" VerticalAlignment="Center"/>
@@ -84,9 +85,9 @@
                         </Grid.RowDefinitions>
 
                         <TextBlock Text="Bez poprawy:" Grid.Row="0" VerticalAlignment="Center"
-                                   ToolTip="Zatrzymaj po tylu rundach bez poprawy (0 = wyłączone)"/>
+                                   ToolTip="Zatrzymaj po tylu wynikach bez poprawy (0 = wyłączone)"/>
                         <TextBox x:Name="TxtMaxNoImprove" Text="20" Grid.Row="0" Grid.Column="1" Margin="5,2"
-                                 ToolTip="Zatrzymaj po tylu rundach bez poprawy (0 = wyłączone)"/>
+                                 ToolTip="Zatrzymaj po tylu wynikach bez poprawy (0 = wyłączone)"/>
 
                         <TextBlock Text="Timeout (min):" Grid.Row="1" VerticalAlignment="Center"
                                    ToolTip="Maksymalny czas obliczeń w minutach (0 = bez limitu)"/>

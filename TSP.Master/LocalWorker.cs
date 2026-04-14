@@ -4,9 +4,8 @@ namespace TSP.Master;
 
 /// <summary>
 /// Wbudowany Worker działający w procesie Mastera.
-/// Nie wymaga gRPC — bezpośrednio wywołuje solver i oddaje wynik do TaskCoordinator.
-/// Dzięki temu komputer Mastera też bierze udział w obliczeniach.
-/// Używa wszystkich dostępnych rdzeni CPU.
+/// Nie wymaga gRPC — bezpośrednio wywołuje AcsSolver.
+/// W modelu asynchronicznym pracuje w pętli (LocalWorkerLoop w TaskCoordinator).
 /// </summary>
 public class LocalWorker
 {
@@ -20,15 +19,11 @@ public class LocalWorker
     public string WorkerId => _workerId;
 
     /// <summary>
-    /// Callback wywoływany w trakcie obliczeń, raportujący postęp iteracji.
+    /// Callback raportujący postęp iteracji.
     /// Parametry: (workerId, taskId, iteration, bestLength).
     /// </summary>
     public Action<string, string, int, double>? OnProgress { get; set; }
 
-    /// <summary>
-    /// Wykonuje zadanie ACS lokalnie i zwraca wynik.
-    /// Mrówki pracują równolegle na wszystkich rdzeniach CPU.
-    /// </summary>
     public TaskResult Execute(TaskRequest request)
     {
         int threadCount = request.ThreadCount > 0
@@ -57,7 +52,7 @@ public class LocalWorker
             threadCount: threadCount
         );
 
-        // Raportowanie postępu — co ~10% iteracji
+        // Raportowanie postępu co ~10%
         solver.ProgressReportInterval = Math.Max(1, request.Iterations / 10);
         solver.OnIterationComplete = (iter, total, best) =>
         {

@@ -34,13 +34,11 @@ public class AcsSolver
     /// <summary>
     /// Callback wywoływany po każdej iteracji (lub co ProgressReportInterval).
     /// Parametry: (numer iteracji, łączna liczba iteracji, aktualny globalBest).
-    /// Służy do raportowania postępu do Mastera w trakcie obliczeń.
     /// </summary>
     public Action<int, int, double>? OnIterationComplete { get; set; }
 
     /// <summary>
     /// Co ile iteracji wywoływać OnIterationComplete (domyślnie 1 = co iterację).
-    /// Dla dużych instancji warto ustawić np. 5, żeby nie zalewać Mastera.
     /// </summary>
     public int ProgressReportInterval { get; set; } = 1;
 
@@ -60,7 +58,6 @@ public class AcsSolver
         _threadCount = threadCount > 0 ? threadCount : Environment.ProcessorCount;
     }
 
-    /// <summary>Ile wątków faktycznie zostanie użytych.</summary>
     public int EffectiveThreadCount => _threadCount;
 
     private long PheromoneKey(int i, int j) => i < j ? (long)i * _n + j : (long)j * _n + i;
@@ -95,7 +92,6 @@ public class AcsSolver
 
     /// <summary>
     /// Wstrzyknięcie globalnie najlepszej trasy od Mastera.
-    /// Pozwala Workerowi korzystać z informacji od innych Workerów.
     /// </summary>
     public void InjectGlobalBest(int[] bestPath, double bestLength)
     {
@@ -111,14 +107,7 @@ public class AcsSolver
         _cy = task.Cy;
 
         if (_n <= 1)
-        {
-            return new AcoResult
-            {
-                BestPath = Enumerable.Range(0, _n).ToList(),
-                BestLength = 0,
-                ThreadsUsed = 1
-            };
-        }
+            return new AcoResult { BestPath = Enumerable.Range(0, _n).ToList(), BestLength = 0, ThreadsUsed = 1 };
 
         Console.WriteLine($"  [ACS] Wątki CPU: {_threadCount} (dostępne rdzenie: {Environment.ProcessorCount})");
         Console.WriteLine($"  [ACS] Budowanie candidate list ({_candidateListSize} sąsiadów) dla {_n} miast...");
@@ -128,7 +117,6 @@ public class AcsSolver
         double lnn = TourLength(nnTour);
         _tau0 = 1.0 / (_n * lnn);
         _pheromone.Clear();
-        Console.WriteLine($"  [ACS] NN tour length = {lnn:F2}, tau0 = {_tau0:E4}");
 
         var globalBestPath = (int[])nnTour.Clone();
         ApplyTwoOpt(globalBestPath);
@@ -140,10 +128,7 @@ public class AcsSolver
         int noImproveCount = 0;
         int maxNoImprove = Math.Max(50, iterations / 5);
 
-        var parallelOptions = new ParallelOptions
-        {
-            MaxDegreeOfParallelism = _threadCount
-        };
+        var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = _threadCount };
 
         for (int iter = 0; iter < iterations; iter++)
         {
@@ -190,20 +175,11 @@ public class AcsSolver
                     $"iterBest={iterBestLength:F2}  threads={_threadCount}  pheromoneEntries={_pheromone.Count}");
             }
 
-            // ═══════════════════════════════════════════════════
-            // Raportowanie postępu — callback do Mastera
-            // ═══════════════════════════════════════════════════
             if (OnIterationComplete != null &&
                 (iter % ProgressReportInterval == 0 || iter == iterations - 1 || improved))
             {
-                try
-                {
-                    OnIterationComplete.Invoke(iter, iterations, globalBestLength);
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"  [ACS] Błąd raportowania postępu: {ex.Message}");
-                }
+                try { OnIterationComplete.Invoke(iter, iterations, globalBestLength); }
+                catch (Exception ex) { Console.WriteLine($"  [ACS] Błąd raportowania: {ex.Message}"); }
             }
 
             if (noImproveCount >= maxNoImprove)
@@ -304,10 +280,7 @@ public class AcsSolver
     private int AcsSelectNext(int current, bool[] visited, Random rng)
     {
         double q = rng.NextDouble();
-        if (q <= _q0)
-            return ExploitBest(current, visited);
-        else
-            return ExploreProportional(current, visited, rng);
+        return q <= _q0 ? ExploitBest(current, visited) : ExploreProportional(current, visited, rng);
     }
 
     private int ExploitBest(int current, bool[] visited)
@@ -450,15 +423,13 @@ public class AcsSolver
                     if (j <= i + 1) continue;
 
                     int cj1 = tour[(j + 1) % _n];
-
                     double oldEdges = dI + Distance(cj, cj1);
                     double newEdges = Distance(ci, cj) + Distance(ci1, cj1);
                     double gain = oldEdges - newEdges;
 
                     if (gain > 1e-10)
                     {
-                        int left = i + 1;
-                        int right = j;
+                        int left = i + 1, right = j;
                         while (left < right)
                         {
                             int tmp = tour[left];
@@ -466,12 +437,9 @@ public class AcsSolver
                             tour[right] = tmp;
                             position[tour[left]] = left;
                             position[tour[right]] = right;
-                            left++;
-                            right--;
+                            left++; right--;
                         }
-                        if (left == right)
-                            position[tour[left]] = left;
-
+                        if (left == right) position[tour[left]] = left;
                         improved = true;
                     }
                 }

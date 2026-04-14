@@ -49,7 +49,6 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _cts;
     private DateTime _startTime;
 
-    /// <summary>Kolekcja postępu per Worker — bindowana do UI.</summary>
     private readonly ObservableCollection<WorkerProgressItem> _workerProgress = new();
 
     public MainWindow()
@@ -78,7 +77,6 @@ public partial class MainWindow : Window
                 TxtInstanceInfo.Text = $"{_instance.Name}\n{_instance.CityCount} miast";
                 Log($"Załadowano: {_instance.Name}, {_instance.CityCount} miast");
                 DrawCities();
-
                 TxtOptimalInput.Text = GetKnownOptimum(_instance.Name);
             }
             catch (Exception ex)
@@ -163,7 +161,6 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Aktualizuje pasek postępu dla danego Workera.
-    /// Wywoływane z dowolnego wątku — dispatchuje do UI.
     /// </summary>
     private void UpdateWorkerProgress(string workerId, int iteration, int totalIterations, double bestLength)
     {
@@ -209,7 +206,6 @@ public partial class MainWindow : Window
         int maxNoImprove = int.Parse(TxtMaxNoImprove.Text);
         double timeoutMin = double.Parse(TxtTimeout.Text, CultureInfo.InvariantCulture);
 
-        // Wyczyść postęp z poprzedniego uruchomienia
         _workerProgress.Clear();
 
         _coordinator = new TaskCoordinator(App.Workers, _instance)
@@ -230,10 +226,10 @@ public partial class MainWindow : Window
         MasterGrpcService.Coordinator = _coordinator;
 
         _coordinator.OnLog += msg => Dispatcher.Invoke(() => Log(msg));
-        _coordinator.OnRoundComplete += (round, best, workers) =>
+        _coordinator.OnRoundComplete += (submission, best, workers) =>
             Dispatcher.Invoke(() =>
             {
-                TxtBestLength.Text = $"Najlepsza trasa: {best:F2}";
+                TxtBestLength.Text = $"Najlepsza trasa: {best:F2}  (wynik #{submission})";
                 UpdateGap(best);
                 UpdateElapsed();
             });
@@ -241,8 +237,6 @@ public partial class MainWindow : Window
             Dispatcher.Invoke(() => DrawTour(path));
         _coordinator.OnStopped += reason =>
             Dispatcher.Invoke(() => TxtStopReason.Text = reason);
-
-        // Podpięcie raportowania postępu per Worker
         _coordinator.OnWorkerProgress += UpdateWorkerProgress;
 
         BtnStart.IsEnabled = false;

@@ -4,18 +4,24 @@ using TSP.Shared;
 namespace TSP.Master;
 
 /// <summary>
-/// Koordynator rozproszonego ACS.
-/// Każda runda:
-///   1. Synchronizuje globalnie najlepszą trasę do wszystkich Workerów (SyncBest)
-///   2. Rozsyła zadania do zdalnych Workerów i LocalWorker
-///   3. Zbiera wyniki i raporty postępu w trakcie obliczeń
+/// Koordynator rozproszonego ACS — model asynchroniczny.
+///
+/// Master przechowuje globalnie najlepszą trasę. Każdy Worker pracuje niezależnie:
+///   1. Dostaje zadanie + aktualny global best
+///   2. Liczy (Parallel.For na wszystkich rdzeniach CPU)
+///   3. Wysyła wynik do Mastera
+///   4. Master aktualizuje global best i natychmiast wysyła Workerowi nowe zadanie
+///
+/// Nie ma "rund" w tradycyjnym sensie — zamiast tego liczymy ile wyników
+/// (submissions) otrzymaliśmy łącznie. Każdy Worker pracuje we własnym tempie,
+/// nie czeka na żadnego innego Workera. Jeśli Worker padnie — reszta pracuje dalej.
 /// </summary>
 public class TaskCoordinator
 {
     private readonly WorkerManager _workers;
     private readonly TspInstance _instance;
     private readonly LocalWorker _localWorker = new();
-    private readonly object _resultLock = new();
+    private readonly object _bestLock = new();
 
     // Parametry algorytmu
     public int TotalAntsPerRound { get; set; } = 10;
@@ -34,21 +40,21 @@ public class TaskCoordinator
     public int MaxRoundsNoImprovement { get; set; } = 0;
     public TimeSpan MaxTime { get; set; } = TimeSpan.Zero;
 
-    // Stan
+    // Stan globalny
     private int[] _globalBestPath = [];
     private double _globalBestLength = double.MaxValue;
-    private int _resultsReceived;
-    private int _resultsExpected;
-    private TaskCompletionSource<bool>? _roundComplete;
+    private int _totalSubmissions;      // ile wyników łącznie otrzymaliśmy
+    private int _submissionsNoImprove;  // ile wyników bez poprawy
+    private CancellationTokenSource? _cts;
 
     // Eventy do UI
-    public event Action<int, double, int>? OnRoundComplete;
+    public event Action<int, double, int>? OnRoundComplete;  // (submission#, best, activeWorkers)
     public event Action<string>? OnLog;
     public event Action<int[], double>? OnNewBestFound;
     public event Action<string>? OnStopped;
 
     /// <summary>
-    /// Event raportowania postępu per Worker w trakcie obliczeń.
+    /// Event raportowania postępu per Worker.
     /// Parametry: (workerId, iteration, totalIterations, bestLength).
     /// </summary>
     public event Action<string, int, int, double>? OnWorkerProgress;
@@ -76,189 +82,210 @@ public class TaskCoordinator
         OnWorkerProgress?.Invoke(workerId, iteration, IterationsPerWorker, bestLength);
     }
 
+    /// <summary>
+    /// Odbiera wynik od Workera (zdalnego lub lokalnego).
+    /// Aktualizuje global best i natychmiast wysyła nowe zadanie do tego Workera.
+    /// </summary>
     public void ReceiveResult(TaskResult result)
     {
-        lock (_resultLock)
+        bool improved = false;
+        int submissionNumber;
+
+        lock (_bestLock)
         {
-            Log($"Wynik od {result.WorkerId}: {result.BestLength:F2} (wątki: {result.ThreadsUsed})");
+            _totalSubmissions++;
+            submissionNumber = _totalSubmissions;
 
             if (result.BestLength < _globalBestLength)
             {
                 _globalBestLength = result.BestLength;
                 _globalBestPath = result.BestPath.ToArray();
-                OnNewBestFound?.Invoke(_globalBestPath, _globalBestLength);
-                Log($"★ Nowy global best: {_globalBestLength:F2}");
+                improved = true;
+                _submissionsNoImprove = 0;
             }
-
-            _resultsReceived++;
-            if (_resultsReceived >= _resultsExpected)
+            else
             {
-                _roundComplete?.TrySetResult(true);
+                _submissionsNoImprove++;
             }
         }
+
+        Log($"Wynik #{submissionNumber} od {result.WorkerId}: {result.BestLength:F2} " +
+            $"(wątki: {result.ThreadsUsed})" +
+            (improved ? " ★ NOWY BEST" : ""));
+
+        if (improved)
+        {
+            OnNewBestFound?.Invoke(_globalBestPath, _globalBestLength);
+        }
+
+        OnRoundComplete?.Invoke(submissionNumber, _globalBestLength, _workers.Count + (UseLocalWorker ? 1 : 0));
+
+        // Sprawdź warunki stopu
+        if (CheckStopConditions(submissionNumber))
+            return;
+
+        // ═══════════════════════════════════════════════════════
+        // Natychmiast wyślij nowe zadanie do tego Workera
+        // ═══════════════════════════════════════════════════════
+        if (_cts != null && !_cts.IsCancellationRequested)
+        {
+            var worker = FindWorker(result.WorkerId);
+            if (worker != null)
+            {
+                _ = DispatchToRemoteWorker(worker, submissionNumber);
+            }
+            // LocalWorker jest obsługiwany osobno w pętli LocalWorkerLoop
+        }
+    }
+
+    private WorkerInfo? FindWorker(string workerId)
+    {
+        return _workers.GetAll().FirstOrDefault(w => w.WorkerId == workerId);
+    }
+
+    private bool CheckStopConditions(int submissionNumber)
+    {
+        if (_cts == null || _cts.IsCancellationRequested) return true;
+
+        // Early stop — po N wynikach bez poprawy
+        if (MaxRoundsNoImprovement > 0 && _submissionsNoImprove >= MaxRoundsNoImprovement)
+        {
+            var reason = $"Brak poprawy od {MaxRoundsNoImprovement} wyników — zatrzymuję.";
+            Log(reason);
+            OnStopped?.Invoke(reason);
+            _cts?.Cancel();
+            return true;
+        }
+
+        // Limit łącznych wyników
+        if (submissionNumber >= TotalRounds)
+        {
+            var reason = $"Osiągnięto limit {TotalRounds} wyników — zatrzymuję.";
+            Log(reason);
+            OnStopped?.Invoke(reason);
+            _cts?.Cancel();
+            return true;
+        }
+
+        return false;
     }
 
     public async Task RunAsync(CancellationToken ct)
     {
+        _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _totalSubmissions = 0;
+        _submissionsNoImprove = 0;
+        _globalBestLength = double.MaxValue;
+        _globalBestPath = [];
+
         var remoteWorkers = _workers.GetAll();
         int totalWorkers = remoteWorkers.Count + (UseLocalWorker ? 1 : 0);
         int totalCores = _workers.TotalCpuCores + (UseLocalWorker ? Environment.ProcessorCount : 0);
 
-        Log($"Start: {_instance.Name}, {_instance.CityCount} miast, " +
-            $"{TotalAntsPerRound} mrówek/rundę, {TotalRounds} rund");
+        Log($"Start (model asynchroniczny): {_instance.Name}, {_instance.CityCount} miast");
         Log($"Workerzy: {remoteWorkers.Count} zdalnych + {(UseLocalWorker ? "1 lokalny" : "0 lokalnych")} = {totalWorkers}");
         Log($"Łączna liczba rdzeni CPU: {totalCores}");
+        Log($"Każdy Worker: {TotalAntsPerRound} mrówek, {IterationsPerWorker} iteracji per zadanie");
+        Log($"Limit wyników: {TotalRounds}");
 
         if (MaxRoundsNoImprovement > 0)
-            Log($"Early stop: po {MaxRoundsNoImprovement} rundach bez poprawy");
+            Log($"Early stop: po {MaxRoundsNoImprovement} wynikach bez poprawy");
         if (MaxTime > TimeSpan.Zero)
             Log($"Timeout: {MaxTime.TotalMinutes:F1} min");
 
-        var startTime = DateTime.UtcNow;
-        int roundsWithoutImprovement = 0;
-
-        for (int round = 0; round < TotalRounds; round++)
+        // ═══════════════════════════════════════════════════
+        // Timeout w osobnym tasku
+        // ═══════════════════════════════════════════════════
+        if (MaxTime > TimeSpan.Zero)
         {
-            if (ct.IsCancellationRequested) break;
-
-            // Sprawdź timeout
-            if (MaxTime > TimeSpan.Zero && (DateTime.UtcNow - startTime) >= MaxTime)
+            _ = Task.Run(async () =>
             {
-                var reason = $"Timeout ({MaxTime.TotalMinutes:F1} min) — zatrzymuję po rundzie {round}.";
-                Log(reason);
-                OnStopped?.Invoke(reason);
-                break;
-            }
-
-            remoteWorkers = _workers.GetAll();
-            totalWorkers = remoteWorkers.Count + (UseLocalWorker ? 1 : 0);
-
-            if (totalWorkers == 0)
-            {
-                Log("Brak Workerów — czekam 5 s...");
-                await Task.Delay(5000, ct);
-                continue;
-            }
-
-            int antsPerWorker = Math.Max(1, TotalAntsPerRound / totalWorkers);
-            double bestBefore = _globalBestLength;
-
-            _resultsReceived = 0;
-            _resultsExpected = totalWorkers;
-            _roundComplete = new TaskCompletionSource<bool>();
-
-            var taskId = $"round-{round}";
-
-            TaskRequest MakeRequest(string suffix) => new()
-            {
-                TaskId = $"{taskId}-{suffix}",
-                AntCount = antsPerWorker,
-                Iterations = IterationsPerWorker,
-                CityCount = _instance.CityCount,
-                Beta = Beta,
-                Q0 = Q0,
-                Rho = Rho,
-                Xi = Xi,
-                CandidateListSize = CandidateListSize,
-                ThreadCount = 0, // 0 = auto
-                CitiesX = { _instance.X },
-                CitiesY = { _instance.Y }
-            };
-
-            // ═══════════════════════════════════════════════════
-            // KROK 1: Synchronizacja globalnie najlepszej trasy
-            // ═══════════════════════════════════════════════════
-            if (round > 0 && _globalBestPath.Length > 0)
-            {
-                await SyncBestToAllWorkers(remoteWorkers);
-            }
-
-            // ═══════════════════════════════════════════════════
-            // KROK 2: Wyślij zadania
-            // ═══════════════════════════════════════════════════
-            foreach (var worker in remoteWorkers)
-            {
-                _ = SendTaskToWorker(worker, MakeRequest(worker.WorkerId));
-            }
-
-            if (UseLocalWorker)
-            {
-                _ = Task.Run(() =>
+                try
                 {
-                    try
+                    await Task.Delay(MaxTime, _cts.Token);
+                    if (!_cts.IsCancellationRequested)
                     {
-                        var result = _localWorker.Execute(MakeRequest(_localWorker.WorkerId));
-                        ReceiveResult(result);
+                        var reason = $"Timeout ({MaxTime.TotalMinutes:F1} min) — zatrzymuję.";
+                        Log(reason);
+                        OnStopped?.Invoke(reason);
+                        _cts.Cancel();
                     }
-                    catch (Exception ex)
-                    {
-                        Log($"Błąd LocalWorker: {ex.Message}");
-                        lock (_resultLock)
-                        {
-                            _resultsExpected--;
-                            if (_resultsReceived >= _resultsExpected)
-                                _roundComplete?.TrySetResult(true);
-                        }
-                    }
-                }, ct);
-            }
-
-            // Czekaj na wyniki
-            var timeout = Task.Delay(TimeSpan.FromMinutes(30), ct);
-            var completed = await Task.WhenAny(_roundComplete.Task, timeout);
-
-            if (completed == timeout)
-            {
-                Log($"Runda {round}: timeout — otrzymano {_resultsReceived}/{_resultsExpected} wyników");
-            }
-
-            bool improved = _globalBestLength < bestBefore;
-            if (improved)
-                roundsWithoutImprovement = 0;
-            else
-                roundsWithoutImprovement++;
-
-            var elapsed = DateTime.UtcNow - startTime;
-            OnRoundComplete?.Invoke(round, _globalBestLength, totalWorkers);
-            Log($"Runda {round}/{TotalRounds}: best={_globalBestLength:F2}  " +
-                $"bez poprawy={roundsWithoutImprovement}  " +
-                $"czas={elapsed.TotalSeconds:F0}s  workerów={totalWorkers}");
-
-            // Early stop
-            if (MaxRoundsNoImprovement > 0 && roundsWithoutImprovement >= MaxRoundsNoImprovement)
-            {
-                var reason = $"Brak poprawy od {MaxRoundsNoImprovement} rund — zatrzymuję.";
-                Log(reason);
-                OnStopped?.Invoke(reason);
-                break;
-            }
+                }
+                catch (OperationCanceledException) { }
+            });
         }
 
-        var totalTime = DateTime.UtcNow - startTime;
-        Log($"Zakończono! Najlepsza trasa: {_globalBestLength:F2}  Czas: {totalTime.TotalSeconds:F1}s");
+        // ═══════════════════════════════════════════════════
+        // Wyślij pierwsze zadanie do każdego zdalnego Workera
+        // Każdy Worker po zakończeniu dostanie nowe zadanie
+        // automatycznie (w ReceiveResult)
+        // ═══════════════════════════════════════════════════
+        foreach (var worker in remoteWorkers)
+        {
+            _ = DispatchToRemoteWorker(worker, 0);
+        }
+
+        // ═══════════════════════════════════════════════════
+        // LocalWorker pracuje w pętli — niezależnie od zdalnych
+        // ═══════════════════════════════════════════════════
+        if (UseLocalWorker)
+        {
+            _ = Task.Run(() => LocalWorkerLoop(_cts.Token));
+        }
+
+        // ═══════════════════════════════════════════════════
+        // Czekaj na anulowanie (Stop, timeout, early stop)
+        // ═══════════════════════════════════════════════════
+        try
+        {
+            await Task.Delay(Timeout.Infinite, _cts.Token);
+        }
+        catch (OperationCanceledException) { }
+
+        Log($"Zakończono! Najlepsza trasa: {_globalBestLength:F2}  Łączne wyniki: {_totalSubmissions}");
     }
 
     /// <summary>
-    /// Wysyła globalnie najlepszą trasę do wszystkich zdalnych Workerów (SyncBest RPC).
+    /// Pętla LocalWorkera — liczy w kółko aż do anulowania.
+    /// Po każdym wyniku automatycznie zaczyna następne zadanie.
     /// </summary>
-    private async Task SyncBestToAllWorkers(List<WorkerInfo> workers)
+    private void LocalWorkerLoop(CancellationToken ct)
     {
-        if (_globalBestPath.Length == 0) return;
+        int taskNumber = 0;
 
-        var syncRequest = new SyncBestRequest
+        while (!ct.IsCancellationRequested)
         {
-            BestLength = _globalBestLength
-        };
-        syncRequest.BestPath.AddRange(_globalBestPath);
+            try
+            {
+                taskNumber++;
+                var request = MakeRequest($"local-{taskNumber}");
 
-        var syncTasks = workers.Select(worker => SyncBestToWorker(worker, syncRequest));
-        await Task.WhenAll(syncTasks);
+                // Wstrzyknij global best do LocalWorkera jeśli mamy
+                // (LocalWorker tworzy nowy solver za każdym razem,
+                //  ale global best jest przekazywany przez callback OnProgress)
 
-        Log($"SyncBest → {workers.Count} Workerów (trasa: {_globalBestLength:F2})");
+                var result = _localWorker.Execute(request);
+                ReceiveResult(result);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                Log($"Błąd LocalWorker: {ex.Message}");
+            }
+        }
     }
 
-    private async Task SyncBestToWorker(WorkerInfo worker, SyncBestRequest request)
+    /// <summary>
+    /// Wysyła zadanie do zdalnego Workera: najpierw SyncBest (jeśli mamy best),
+    /// potem AssignTask. Fire-and-forget — nie czekamy na wynik.
+    /// </summary>
+    private async Task DispatchToRemoteWorker(WorkerInfo worker, int taskNumber)
     {
+        if (_cts == null || _cts.IsCancellationRequested) return;
+
         try
         {
             var url = $"http://{worker.Address}:{worker.Port}";
@@ -268,39 +295,59 @@ public class TaskCoordinator
                 MaxSendMessageSize = 64 * 1024 * 1024
             });
             var client = new TspWorker.TspWorkerClient(channel);
-            await client.SyncBestAsync(request);
-        }
-        catch (Exception ex)
-        {
-            Log($"SyncBest do {worker.WorkerId} nie powiódł się: {ex.Message}");
-        }
-    }
 
-    private async Task SendTaskToWorker(WorkerInfo worker, TaskRequest task)
-    {
-        try
-        {
-            var url = $"http://{worker.Address}:{worker.Port}";
-            using var channel = GrpcChannel.ForAddress(url, new GrpcChannelOptions
+            // SyncBest — wyślij globalnie najlepszą trasę
+            int[] bestPath;
+            double bestLength;
+            lock (_bestLock)
             {
-                MaxReceiveMessageSize = 64 * 1024 * 1024,
-                MaxSendMessageSize = 64 * 1024 * 1024
-            });
-            var client = new TspWorker.TspWorkerClient(channel);
+                bestPath = _globalBestPath;
+                bestLength = _globalBestLength;
+            }
+
+            if (bestPath.Length > 0)
+            {
+                var syncReq = new SyncBestRequest { BestLength = bestLength };
+                syncReq.BestPath.AddRange(bestPath);
+
+                try
+                {
+                    await client.SyncBestAsync(syncReq);
+                }
+                catch (Exception ex)
+                {
+                    Log($"SyncBest do {worker.WorkerId} nie powiódł się: {ex.Message}");
+                }
+            }
+
+            // AssignTask
+            var task = MakeRequest($"task-{worker.WorkerId}-{taskNumber}");
             var ack = await client.AssignTaskAsync(task);
             Log($"Zadanie wysłane do {worker.WorkerId}: {ack.Message}");
         }
         catch (Exception ex)
         {
             Log($"Błąd wysyłania do {worker.WorkerId}: {ex.Message}");
-            lock (_resultLock)
-            {
-                _resultsExpected--;
-                if (_resultsReceived >= _resultsExpected)
-                    _roundComplete?.TrySetResult(true);
-            }
+            // Worker nie odpowiada — nie blokujemy niczego.
+            // Worker może się ponownie zarejestrować i dostanie zadanie przy kolejnym ReceiveResult.
         }
     }
+
+    private TaskRequest MakeRequest(string taskId) => new()
+    {
+        TaskId = taskId,
+        AntCount = TotalAntsPerRound,
+        Iterations = IterationsPerWorker,
+        CityCount = _instance.CityCount,
+        Beta = Beta,
+        Q0 = Q0,
+        Rho = Rho,
+        Xi = Xi,
+        CandidateListSize = CandidateListSize,
+        ThreadCount = 0, // 0 = auto
+        CitiesX = { _instance.X },
+        CitiesY = { _instance.Y }
+    };
 
     private void Log(string msg)
     {
