@@ -51,6 +51,10 @@ public class MasterGrpcService : TspCoordinator.TspCoordinatorBase
         ProgressReport request, ServerCallContext context)
     {
         Console.WriteLine($"[Master] Postęp {request.WorkerId}: iter={request.Iteration} best={request.BestLength:F2}");
+
+        // Przekaż do koordynatora → UI
+        Coordinator?.ReceiveProgress(request.WorkerId, request.TaskId, request.Iteration, request.BestLength);
+
         return Task.FromResult(new Ack { Ok = true });
     }
 }

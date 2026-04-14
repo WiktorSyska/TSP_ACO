@@ -9,13 +9,7 @@ using TSP.Shared;
 using TSP.Worker;
 
 // ── Konfiguracja ──
-// Domyślnie Worker sam wykrywa swoje IP i szuka Mastera przez broadcast.
-// Można nadpisać ręcznie:
-//   --master http://192.168.1.99:5000   (pomiń auto-discovery)
-//   --port 6000                          (port gRPC Workera)
-//   --ip 192.168.1.72                    (nadpisz wykryte IP)
-
-string? masterUrl = null;  // null = auto-discovery
+string? masterUrl = null;
 string? workerIpOverride = null;
 int workerPort = 6000;
 
@@ -41,7 +35,7 @@ Console.WriteLine($"[Worker] Rdzenie:  {cpuCores}");
 AppContext.SetSwitch(
     "System.Net.Http.SocketsHttpHandler.Http2UnencryptedSupport", true);
 
-// ── Auto-discovery Mastera (jeśli nie podano --master) ──
+// ── Auto-discovery Mastera ──
 if (masterUrl == null)
 {
     Console.WriteLine($"[Worker] Szukam Mastera (broadcast UDP port {DiscoveryProtocol.DiscoveryPort})...");
@@ -72,14 +66,12 @@ Console.WriteLine($"[Worker] Serwer gRPC działa na porcie {workerPort}");
 // ── Rejestracja u Mastera ──
 await RegisterWithMaster(masterUrl, workerId, workerIp, workerPort, cpuCores);
 
-// ── Nasłuchuj dalszych broadcast-ów (re-rejestracja po restarcie Mastera) ──
+// ── Nasłuchuj dalszych broadcast-ów ──
 _ = Task.Run(() => ListenForMasterBroadcasts(workerId, workerIp, workerPort, cpuCores));
 
 Console.WriteLine("[Worker] Oczekuję na zadania... (Ctrl+C żeby zakończyć)");
 await app.WaitForShutdownAsync();
 
-// ═══════════════════════════════════════════════════════
-//  Funkcje pomocnicze
 // ═══════════════════════════════════════════════════════
 
 static async Task<string> DiscoverMasterAsync(int timeoutSeconds = 60)
@@ -97,14 +89,9 @@ static async Task<string> DiscoverMasterAsync(int timeoutSeconds = 60)
             var result = await udp.ReceiveAsync(cts.Token);
             var msg = DiscoveryProtocol.Deserialize(result.Buffer, result.Buffer.Length);
             if (msg != null)
-            {
                 return $"http://{msg.Address}:{msg.Port}";
-            }
         }
-        catch (OperationCanceledException)
-        {
-            break;
-        }
+        catch (OperationCanceledException) { break; }
         catch (Exception ex)
         {
             Console.WriteLine($"[Worker] Discovery error: {ex.Message}");

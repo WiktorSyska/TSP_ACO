@@ -125,10 +125,12 @@
                 </GroupBox>
             </StackPanel>
         </ScrollViewer>
-        
+
+        <!-- Canvas wizualizacji + Postęp Workerów + Log -->
         <Grid Grid.Column="1">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="150"/>
             </Grid.RowDefinitions>
 
@@ -136,7 +138,30 @@
                 <Canvas x:Name="TourCanvas" ClipToBounds="True"/>
             </Border>
 
-            <ListBox x:Name="LstLog" Grid.Row="1" Margin="5" FontFamily="Consolas" FontSize="11"/>
+            <!-- Panel postępu Workerów na żywo -->
+            <GroupBox Grid.Row="1" Header="Postęp Workerów" Margin="5,0,5,0">
+                <ItemsControl x:Name="WorkerProgressPanel" Margin="3">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="160"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="120"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding WorkerId}" FontFamily="Consolas" FontSize="11"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                <ProgressBar Grid.Column="1" Minimum="0" Maximum="100"
+                                             Value="{Binding ProgressPercent}" Height="16" Margin="5,0"/>
+                                <TextBlock Grid.Column="2" Text="{Binding StatusText}" FontFamily="Consolas"
+                                           FontSize="11" VerticalAlignment="Center" TextAlignment="Right"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </GroupBox>
+
+            <ListBox x:Name="LstLog" Grid.Row="2" Margin="5" FontFamily="Consolas" FontSize="11"/>
         </Grid>
     </Grid>
 </Window>

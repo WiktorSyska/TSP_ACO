@@ -20,8 +20,13 @@ public class LocalWorker
     public string WorkerId => _workerId;
 
     /// <summary>
+    /// Callback wywoływany w trakcie obliczeń, raportujący postęp iteracji.
+    /// Parametry: (workerId, taskId, iteration, bestLength).
+    /// </summary>
+    public Action<string, string, int, double>? OnProgress { get; set; }
+
+    /// <summary>
     /// Wykonuje zadanie ACS lokalnie i zwraca wynik.
-    /// Uruchamiane jako Task.Run() przez TaskCoordinator.
     /// Mrówki pracują równolegle na wszystkich rdzeniach CPU.
     /// </summary>
     public TaskResult Execute(TaskRequest request)
@@ -51,6 +56,13 @@ public class LocalWorker
             candidateListSize: request.CandidateListSize > 0 ? request.CandidateListSize : 20,
             threadCount: threadCount
         );
+
+        // Raportowanie postępu — co ~10% iteracji
+        solver.ProgressReportInterval = Math.Max(1, request.Iterations / 10);
+        solver.OnIterationComplete = (iter, total, best) =>
+        {
+            OnProgress?.Invoke(_workerId, request.TaskId, iter, best);
+        };
 
         var result = solver.Solve(task);
 

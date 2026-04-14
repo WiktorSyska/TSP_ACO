@@ -31,6 +31,19 @@ public class AcsSolver
         Interlocked.Increment(ref _seedCounter) + Environment.TickCount));
     private static int _seedCounter;
 
+    /// <summary>
+    /// Callback wywoływany po każdej iteracji (lub co ProgressReportInterval).
+    /// Parametry: (numer iteracji, łączna liczba iteracji, aktualny globalBest).
+    /// Służy do raportowania postępu do Mastera w trakcie obliczeń.
+    /// </summary>
+    public Action<int, int, double>? OnIterationComplete { get; set; }
+
+    /// <summary>
+    /// Co ile iteracji wywoływać OnIterationComplete (domyślnie 1 = co iterację).
+    /// Dla dużych instancji warto ustawić np. 5, żeby nie zalewać Mastera.
+    /// </summary>
+    public int ProgressReportInterval { get; set; } = 1;
+
     public AcsSolver(
         double beta = 2.0,
         double q0 = 0.9,
@@ -44,7 +57,6 @@ public class AcsSolver
         _rho = rho;
         _xi = xi;
         _candidateListSize = candidateListSize;
-        // 0 = auto: użyj wszystkich dostępnych rdzeni
         _threadCount = threadCount > 0 ? threadCount : Environment.ProcessorCount;
     }
 
@@ -84,13 +96,10 @@ public class AcsSolver
     /// <summary>
     /// Wstrzyknięcie globalnie najlepszej trasy od Mastera.
     /// Pozwala Workerowi korzystać z informacji od innych Workerów.
-    /// Wywoływane przez SyncBest RPC między rundami.
     /// </summary>
     public void InjectGlobalBest(int[] bestPath, double bestLength)
     {
         if (bestPath.Length != _n || bestLength <= 0) return;
-
-        // Aktualizuj feromony na globalnie najlepszej trasie
         GlobalPheromoneUpdate(bestPath, bestLength);
         Console.WriteLine($"  [ACS] Wstrzyknięto global best ({bestLength:F2}) do feromonów");
     }
@@ -138,10 +147,6 @@ public class AcsSolver
 
         for (int iter = 0; iter < iterations; iter++)
         {
-            // ═══════════════════════════════════════════════════
-            // Równoległe konstruowanie rozwiązań przez mrówki
-            // Każda mrówka działa na osobnym wątku CPU
-            // ═══════════════════════════════════════════════════
             var antResults = new (int[] path, double length)[antCount];
 
             Parallel.For(0, antCount, parallelOptions, ant =>
@@ -152,7 +157,6 @@ public class AcsSolver
                 antResults[ant] = (path, length);
             });
 
-            // Znajdź najlepszy wynik z tej iteracji
             double iterBestLength = double.MaxValue;
             int[] iterBestPath = [];
 
@@ -184,6 +188,22 @@ public class AcsSolver
             {
                 Console.WriteLine($"  [ACS] Iter {iter}/{iterations}  best={globalBestLength:F2}  " +
                     $"iterBest={iterBestLength:F2}  threads={_threadCount}  pheromoneEntries={_pheromone.Count}");
+            }
+
+            // ═══════════════════════════════════════════════════
+            // Raportowanie postępu — callback do Mastera
+            // ═══════════════════════════════════════════════════
+            if (OnIterationComplete != null &&
+                (iter % ProgressReportInterval == 0 || iter == iterations - 1 || improved))
+            {
+                try
+                {
+                    OnIterationComplete.Invoke(iter, iterations, globalBestLength);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"  [ACS] Błąd raportowania postępu: {ex.Message}");
+                }
             }
 
             if (noImproveCount >= maxNoImprove)
@@ -266,7 +286,6 @@ public class AcsSolver
             tour[step] = next;
             visited[next] = true;
 
-            // Lokalna aktualizacja feromonu (thread-safe przez lock w SetPheromone)
             double tau = GetPheromone(current, next);
             double newTau = (1 - _xi) * tau + _xi * _tau0;
             SetPheromone(current, next, newTau);

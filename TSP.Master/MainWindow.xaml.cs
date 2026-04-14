@@ -1,4 +1,6 @@
 ﻿using Microsoft.Win32;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -8,6 +10,38 @@ using System.Windows.Shapes;
 
 namespace TSP.Master;
 
+/// <summary>
+/// Model danych do wyświetlania postępu Workera w UI (binding).
+/// </summary>
+public class WorkerProgressItem : INotifyPropertyChanged
+{
+    private string _workerId = "";
+    private int _progressPercent;
+    private string _statusText = "";
+
+    public string WorkerId
+    {
+        get => _workerId;
+        set { _workerId = value; OnPropertyChanged(nameof(WorkerId)); }
+    }
+
+    public int ProgressPercent
+    {
+        get => _progressPercent;
+        set { _progressPercent = value; OnPropertyChanged(nameof(ProgressPercent)); }
+    }
+
+    public string StatusText
+    {
+        get => _statusText;
+        set { _statusText = value; OnPropertyChanged(nameof(StatusText)); }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void OnPropertyChanged(string name) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
 public partial class MainWindow : Window
 {
     private TspInstance? _instance;
@@ -15,9 +49,14 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _cts;
     private DateTime _startTime;
 
+    /// <summary>Kolekcja postępu per Worker — bindowana do UI.</summary>
+    private readonly ObservableCollection<WorkerProgressItem> _workerProgress = new();
+
     public MainWindow()
     {
         InitializeComponent();
+
+        WorkerProgressPanel.ItemsSource = _workerProgress;
 
         App.Workers.WorkerListChanged += () => Dispatcher.Invoke(RefreshWorkerList);
         RefreshWorkerList();
@@ -122,6 +161,35 @@ public partial class MainWindow : Window
         TxtElapsed.Text = $"Czas: {elapsed.TotalSeconds:F0}s";
     }
 
+    /// <summary>
+    /// Aktualizuje pasek postępu dla danego Workera.
+    /// Wywoływane z dowolnego wątku — dispatchuje do UI.
+    /// </summary>
+    private void UpdateWorkerProgress(string workerId, int iteration, int totalIterations, double bestLength)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            var item = null as WorkerProgressItem;
+            foreach (var p in _workerProgress)
+            {
+                if (p.WorkerId == workerId) { item = p; break; }
+            }
+
+            if (item == null)
+            {
+                item = new WorkerProgressItem { WorkerId = workerId };
+                _workerProgress.Add(item);
+            }
+
+            int percent = totalIterations > 0
+                ? (int)((iteration + 1) * 100.0 / totalIterations)
+                : 0;
+
+            item.ProgressPercent = Math.Min(100, percent);
+            item.StatusText = $"iter {iteration + 1}/{totalIterations}  best={bestLength:F0}";
+        });
+    }
+
     private void BtnStart_Click(object sender, RoutedEventArgs e)
     {
         if (_instance == null)
@@ -140,6 +208,9 @@ public partial class MainWindow : Window
 
         int maxNoImprove = int.Parse(TxtMaxNoImprove.Text);
         double timeoutMin = double.Parse(TxtTimeout.Text, CultureInfo.InvariantCulture);
+
+        // Wyczyść postęp z poprzedniego uruchomienia
+        _workerProgress.Clear();
 
         _coordinator = new TaskCoordinator(App.Workers, _instance)
         {
@@ -170,6 +241,9 @@ public partial class MainWindow : Window
             Dispatcher.Invoke(() => DrawTour(path));
         _coordinator.OnStopped += reason =>
             Dispatcher.Invoke(() => TxtStopReason.Text = reason);
+
+        // Podpięcie raportowania postępu per Worker
+        _coordinator.OnWorkerProgress += UpdateWorkerProgress;
 
         BtnStart.IsEnabled = false;
         BtnStop.IsEnabled = true;

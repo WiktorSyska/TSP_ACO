@@ -6,10 +6,9 @@ namespace TSP.Master;
 /// <summary>
 /// Koordynator rozproszonego ACS.
 /// Każda runda:
-///   1. Rozsyła zadania do zdalnych Workerów i LocalWorker
-///   2. Zbiera wyniki
-///   3. Synchronizuje globalnie najlepszą trasę do wszystkich Workerów (SyncBest)
-///      → Workerzy wstrzykują ją do swoich feromonów
+///   1. Synchronizuje globalnie najlepszą trasę do wszystkich Workerów (SyncBest)
+///   2. Rozsyła zadania do zdalnych Workerów i LocalWorker
+///   3. Zbiera wyniki i raporty postępu w trakcie obliczeń
 /// </summary>
 public class TaskCoordinator
 {
@@ -48,14 +47,34 @@ public class TaskCoordinator
     public event Action<int[], double>? OnNewBestFound;
     public event Action<string>? OnStopped;
 
+    /// <summary>
+    /// Event raportowania postępu per Worker w trakcie obliczeń.
+    /// Parametry: (workerId, iteration, totalIterations, bestLength).
+    /// </summary>
+    public event Action<string, int, int, double>? OnWorkerProgress;
+
     public TaskCoordinator(WorkerManager workers, TspInstance instance)
     {
         _workers = workers;
         _instance = instance;
+
+        // Podpięcie raportowania postępu z LocalWorkera
+        _localWorker.OnProgress = (workerId, taskId, iter, best) =>
+        {
+            OnWorkerProgress?.Invoke(workerId, iter, IterationsPerWorker, best);
+        };
     }
 
     public double GlobalBestLength => _globalBestLength;
     public int[] GlobalBestPath => _globalBestPath;
+
+    /// <summary>
+    /// Odbiera raport postępu od zdalnego Workera (przez gRPC ReportProgress).
+    /// </summary>
+    public void ReceiveProgress(string workerId, string taskId, int iteration, double bestLength)
+    {
+        OnWorkerProgress?.Invoke(workerId, iteration, IterationsPerWorker, bestLength);
+    }
 
     public void ReceiveResult(TaskResult result)
     {
@@ -130,7 +149,6 @@ public class TaskCoordinator
 
             var taskId = $"round-{round}";
 
-            // Przygotuj bazowy request
             TaskRequest MakeRequest(string suffix) => new()
             {
                 TaskId = $"{taskId}-{suffix}",
@@ -142,14 +160,13 @@ public class TaskCoordinator
                 Rho = Rho,
                 Xi = Xi,
                 CandidateListSize = CandidateListSize,
-                ThreadCount = 0, // 0 = auto (Worker sam wykryje liczbę rdzeni)
+                ThreadCount = 0, // 0 = auto
                 CitiesX = { _instance.X },
                 CitiesY = { _instance.Y }
             };
 
             // ═══════════════════════════════════════════════════
             // KROK 1: Synchronizacja globalnie najlepszej trasy
-            // Przed nową rundą Master rozsyła best do Workerów
             // ═══════════════════════════════════════════════════
             if (round > 0 && _globalBestPath.Length > 0)
             {
@@ -159,14 +176,11 @@ public class TaskCoordinator
             // ═══════════════════════════════════════════════════
             // KROK 2: Wyślij zadania
             // ═══════════════════════════════════════════════════
-
-            // Wyślij do zdalnych Workerów
             foreach (var worker in remoteWorkers)
             {
                 _ = SendTaskToWorker(worker, MakeRequest(worker.WorkerId));
             }
 
-            // Wyślij do lokalnego Workera (in-process)
             if (UseLocalWorker)
             {
                 _ = Task.Run(() =>
@@ -225,9 +239,7 @@ public class TaskCoordinator
     }
 
     /// <summary>
-    /// Wysyła globalnie najlepszą trasę do wszystkich zdalnych Workerów.
-    /// Każdy Worker wstrzykuje ją do swoich feromonów (SyncBest RPC).
-    /// Dzięki temu Workerzy współdzielą wiedzę o najlepszym rozwiązaniu.
+    /// Wysyła globalnie najlepszą trasę do wszystkich zdalnych Workerów (SyncBest RPC).
     /// </summary>
     private async Task SyncBestToAllWorkers(List<WorkerInfo> workers)
     {
