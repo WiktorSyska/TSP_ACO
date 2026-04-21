@@ -1,11 +1,11 @@
 <Window x:Class="TSP.Master.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="TSP Distributed ACS - Master" Height="700" Width="1100"
+        Title="TSP Distributed ACS - Master (Etap 2)" Height="780" Width="1200"
         WindowStartupLocation="CenterScreen">
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="300"/>
+            <ColumnDefinition Width="320"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
@@ -22,14 +22,40 @@
                     </StackPanel>
                 </GroupBox>
 
-                <!-- Workerzy -->
-                <GroupBox Header="Workerzy" Margin="0,0,0,10">
+                <!-- Workerzy z checkboxami -->
+                <GroupBox Header="Workerzy (zaznacz aktywne)" Margin="0,0,0,10">
                     <StackPanel Margin="5">
                         <TextBlock x:Name="TxtWorkerCount" Text="Połączonych: 0"/>
-                        <ListBox x:Name="LstWorkers" Height="80" Margin="0,5,0,0"/>
-                        <CheckBox x:Name="ChkLocalWorker" Content="Ten komputer też liczy"
-                                  IsChecked="True" Margin="0,5,0,0"
+                        <ItemsControl x:Name="WorkerCheckList" Margin="0,5,0,0" MaxHeight="120">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay,
+                                              UpdateSourceTrigger=PropertyChanged}"
+                                              Content="{Binding DisplayText}"
+                                              FontFamily="Consolas" FontSize="11"
+                                              Margin="0,2"
+                                              ToolTip="{Binding Tooltip}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <CheckBox x:Name="ChkLocalWorker" Content="Ten komputer też liczy (local worker)"
+                                  IsChecked="True" Margin="0,8,0,0"
                                   ToolTip="Wbudowany worker — Master też wykonuje obliczenia"/>
+                    </StackPanel>
+                </GroupBox>
+
+                <!-- Ziarnistość -->
+                <GroupBox Header="Ziarnistość obliczeń" Margin="0,0,0,10">
+                    <StackPanel Margin="5">
+                        <TextBlock Text="Preset:" Margin="0,0,0,3"/>
+                        <ComboBox x:Name="CmbGranularity" SelectionChanged="CmbGranularity_Changed">
+                            <ComboBoxItem Content="Drobnoziarnisty (5 mrówek, 5 iter)" Tag="fine"/>
+                            <ComboBoxItem Content="Średni (10 mrówek, 20 iter)" Tag="medium" IsSelected="True"/>
+                            <ComboBoxItem Content="Gruboziarnisty (50 mrówek, 100 iter)" Tag="coarse"/>
+                            <ComboBoxItem Content="Własny" Tag="custom"/>
+                        </ComboBox>
+                        <TextBlock Text="Wpływa na pola 'Mrówki/rundę' i 'Iteracje/worker' poniżej."
+                                   FontSize="10" Foreground="Gray" TextWrapping="Wrap" Margin="0,3,0,0"/>
                     </StackPanel>
                 </GroupBox>
 
@@ -46,15 +72,16 @@
                             <RowDefinition/><RowDefinition/>
                         </Grid.RowDefinitions>
 
-                        <TextBlock Text="Mrówki/zadanie:" Grid.Row="0" VerticalAlignment="Center"/>
-                        <TextBox x:Name="TxtAnts" Text="10" Grid.Row="0" Grid.Column="1" Margin="5,2"/>
+                        <TextBlock Text="Mrówki/rundę:" Grid.Row="0" VerticalAlignment="Center"/>
+                        <TextBox x:Name="TxtAnts" Text="10" Grid.Row="0" Grid.Column="1" Margin="5,2"
+                                 TextChanged="CustomParam_Changed"/>
 
-                        <TextBlock Text="Maks. wyników:" Grid.Row="1" VerticalAlignment="Center"
-                                   ToolTip="Łączna liczba wyników od Workerów do zakończenia"/>
+                        <TextBlock Text="Rundy:" Grid.Row="1" VerticalAlignment="Center"/>
                         <TextBox x:Name="TxtRounds" Text="100" Grid.Row="1" Grid.Column="1" Margin="5,2"/>
 
                         <TextBlock Text="Iteracje/worker:" Grid.Row="2" VerticalAlignment="Center"/>
-                        <TextBox x:Name="TxtIterations" Text="20" Grid.Row="2" Grid.Column="1" Margin="5,2"/>
+                        <TextBox x:Name="TxtIterations" Text="20" Grid.Row="2" Grid.Column="1" Margin="5,2"
+                                 TextChanged="CustomParam_Changed"/>
 
                         <TextBlock Text="β (beta):" Grid.Row="3" VerticalAlignment="Center"/>
                         <TextBox x:Name="TxtBeta" Text="2.0" Grid.Row="3" Grid.Column="1" Margin="5,2"/>
@@ -85,14 +112,12 @@
                         </Grid.RowDefinitions>
 
                         <TextBlock Text="Bez poprawy:" Grid.Row="0" VerticalAlignment="Center"
-                                   ToolTip="Zatrzymaj po tylu wynikach bez poprawy (0 = wyłączone)"/>
-                        <TextBox x:Name="TxtMaxNoImprove" Text="20" Grid.Row="0" Grid.Column="1" Margin="5,2"
-                                 ToolTip="Zatrzymaj po tylu wynikach bez poprawy (0 = wyłączone)"/>
+                                   ToolTip="Zatrzymaj po tylu rundach bez poprawy (0 = wyłączone)"/>
+                        <TextBox x:Name="TxtMaxNoImprove" Text="20" Grid.Row="0" Grid.Column="1" Margin="5,2"/>
 
                         <TextBlock Text="Timeout (min):" Grid.Row="1" VerticalAlignment="Center"
                                    ToolTip="Maksymalny czas obliczeń w minutach (0 = bez limitu)"/>
-                        <TextBox x:Name="TxtTimeout" Text="0" Grid.Row="1" Grid.Column="1" Margin="5,2"
-                                 ToolTip="Maksymalny czas obliczeń w minutach (0 = bez limitu)"/>
+                        <TextBox x:Name="TxtTimeout" Text="0" Grid.Row="1" Grid.Column="1" Margin="5,2"/>
                     </Grid>
                 </GroupBox>
 
@@ -114,8 +139,7 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Optimum:" VerticalAlignment="Center" Foreground="Gray"/>
-                            <TextBox x:Name="TxtOptimalInput" Text="" Grid.Column="1" Margin="5,0,0,0"
-                                     ToolTip="Wpisz znane optimum (opcjonalne), np. 6656 dla dj38"/>
+                            <TextBox x:Name="TxtOptimalInput" Text="" Grid.Column="1" Margin="5,0,0,0"/>
                         </Grid>
 
                         <TextBlock x:Name="TxtGap" Text="" Foreground="Gray" Margin="0,3,0,0"/>
@@ -127,20 +151,59 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!-- Canvas wizualizacji + Postęp Workerów + Log -->
+        <!-- Prawa kolumna: Canvas + metryki + postęp + log -->
         <Grid Grid.Column="1">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
-                <RowDefinition Height="150"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="140"/>
             </Grid.RowDefinitions>
 
             <Border Grid.Row="0" Background="#1a1a2e" Margin="5">
                 <Canvas x:Name="TourCanvas" ClipToBounds="True"/>
             </Border>
 
+            <!-- Panel metryk wydajności -->
+            <GroupBox Grid.Row="1" Header="Metryki wydajności (Etap 2)" Margin="5,0,5,5">
+                <Grid Margin="5">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Zadań" FontSize="10" Foreground="Gray"/>
+                        <TextBlock x:Name="TxtMetricTasks" Text="0" FontSize="16" FontWeight="Bold"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="Śr. całkowity" FontSize="10" Foreground="Gray"/>
+                        <TextBlock x:Name="TxtMetricTotal" Text="— ms" FontSize="16" FontWeight="Bold"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Śr. obliczenia (t3-t2)" FontSize="10" Foreground="Gray"/>
+                        <TextBlock x:Name="TxtMetricCompute" Text="— ms" FontSize="16" FontWeight="Bold" Foreground="#2E7D32"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="3">
+                        <TextBlock Text="Śr. komunikacja" FontSize="10" Foreground="Gray"/>
+                        <TextBlock x:Name="TxtMetricComm" Text="— ms" FontSize="16" FontWeight="Bold" Foreground="#C62828"/>
+                    </StackPanel>
+
+                    <Button Grid.Column="4" x:Name="BtnExportMetrics" Content="💾 Eksport CSV"
+                            Click="BtnExportMetrics_Click" Padding="8,4" VerticalAlignment="Center"
+                            IsEnabled="False"
+                            ToolTip="Eksportuje szczegółowy CSV z pomiarami i CSV podsumowujący sesję"/>
+                </Grid>
+            </GroupBox>
+
             <!-- Panel postępu Workerów na żywo -->
-            <GroupBox Grid.Row="1" Header="Postęp Workerów" Margin="5,0,5,0">
+            <GroupBox Grid.Row="2" Header="Postęp Workerów" Margin="5,0,5,0">
                 <ItemsControl x:Name="WorkerProgressPanel" Margin="3">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
@@ -162,7 +225,7 @@
                 </ItemsControl>
             </GroupBox>
 
-            <ListBox x:Name="LstLog" Grid.Row="2" Margin="5" FontFamily="Consolas" FontSize="11"/>
+            <ListBox x:Name="LstLog" Grid.Row="3" Margin="5" FontFamily="Consolas" FontSize="11"/>
         </Grid>
     </Grid>
 </Window>

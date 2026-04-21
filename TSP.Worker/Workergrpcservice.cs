@@ -1,4 +1,5 @@
-﻿using Grpc.Core;
+﻿using System.Diagnostics;
+using Grpc.Core;
 using TSP.Shared;
 
 namespace TSP.Worker;
@@ -8,7 +9,8 @@ public class WorkerGrpcService : TspWorker.TspWorkerBase
     private readonly string _workerId;
     private readonly string _masterUrl;
 
-    // Przechowujemy solver między zadaniami — SyncBest może wstrzyknąć feromony
+    // Przechowujemy solver między rundami — dzięki temu Master może
+    // wstrzyknąć globalnie najlepszą trasę do feromonów Workera
     private AcsSolver? _currentSolver;
     private readonly object _solverLock = new();
 
@@ -24,8 +26,8 @@ public class WorkerGrpcService : TspWorker.TspWorkerBase
     }
 
     /// <summary>
-    /// Master wysyła globalnie najlepszą trasę — Worker wstrzykuje do feromonów.
-    /// Wywoływane PRZED każdym AssignTask.
+    /// Master wysyła globalnie najlepszą trasę.
+    /// Worker wstrzykuje ją do swoich feromonów — synchronizacja wiedzy między Workerami.
     /// </summary>
     public override Task<Ack> SyncBest(SyncBestRequest request, ServerCallContext context)
     {
@@ -49,9 +51,12 @@ public class WorkerGrpcService : TspWorker.TspWorkerBase
             ? request.ThreadCount
             : Environment.ProcessorCount;
 
-        Console.WriteLine($"[Worker] Zadanie {request.TaskId}: " +
+        // Przybliżony rozmiar odebranego payloadu (8 bajtów na współrzędną double, x + y per miasto)
+        int payloadIn = request.CalculateSize();
+
+        Console.WriteLine($"[Worker] Otrzymano zadanie {request.TaskId}: " +
             $"{request.AntCount} mrówek, {request.Iterations} iteracji, " +
-            $"{request.CityCount} miast, {threadCount} wątków CPU");
+            $"{request.CityCount} miast, {threadCount} wątków CPU, payload={payloadIn} B");
 
         _ = Task.Run(async () =>
         {
@@ -75,22 +80,29 @@ public class WorkerGrpcService : TspWorker.TspWorkerBase
                     threadCount: threadCount
                 );
 
-                // Raportowanie postępu co ~10% iteracji
-                solver.ProgressReportInterval = Math.Max(1, request.Iterations / 10);
-                solver.OnIterationComplete = (iter, total, best) =>
+                // Zachowaj referencję do solvera — SyncBest może wstrzyknąć feromony
+                lock (_solverLock)
                 {
-                    _ = SendProgressToMaster(request.TaskId, iter, best);
-                };
+                    _currentSolver = solver;
+                }
 
-                lock (_solverLock) { _currentSolver = solver; }
+                // ═══════════════════════════════════════════════════════════
+                // POMIAR t2: Worker odnotowuje czas rozpoczęcia obliczeń
+                // ═══════════════════════════════════════════════════════════
+                long t2Ticks = Stopwatch.GetTimestamp();
 
                 var result = solver.Solve(task);
 
-                Console.WriteLine($"[Worker] Zadanie {request.TaskId} zakończone: " +
-                    $"{result.BestLength:F2} (użyto {result.ThreadsUsed} wątków)");
+                // ═══════════════════════════════════════════════════════════
+                // POMIAR t3: Worker odnotowuje czas zakończenia obliczeń
+                // ═══════════════════════════════════════════════════════════
+                long t3Ticks = Stopwatch.GetTimestamp();
+                double computationMs = (t3Ticks - t2Ticks) * 1000.0 / Stopwatch.Frequency;
 
-                // Wyślij wynik do Mastera — Master automatycznie
-                // wyśle nowe zadanie w odpowiedzi (model asynchroniczny)
+                Console.WriteLine($"[Worker] Zadanie {request.TaskId} zakończone: " +
+                    $"{result.BestLength:F2} (wątki: {result.ThreadsUsed}, " +
+                    $"czas obliczeń: {computationMs:F1} ms)");
+
                 using var channel = Grpc.Net.Client.GrpcChannel.ForAddress(_masterUrl);
                 var coordinator = new TspCoordinator.TspCoordinatorClient(channel);
 
@@ -99,12 +111,18 @@ public class WorkerGrpcService : TspWorker.TspWorkerBase
                     TaskId = request.TaskId,
                     WorkerId = _workerId,
                     BestLength = result.BestLength,
-                    ThreadsUsed = result.ThreadsUsed
+                    ThreadsUsed = result.ThreadsUsed,
+                    ComputationTimeMs = computationMs,
+                    WorkerStartTicks = t2Ticks,
+                    WorkerEndTicks = t3Ticks,
+                    PayloadBytesIn = payloadIn
                 };
                 taskResult.BestPath.AddRange(result.BestPath);
+                taskResult.PayloadBytesOut = taskResult.CalculateSize();
 
                 await coordinator.SubmitResultAsync(taskResult);
-                Console.WriteLine($"[Worker] Wynik wysłany do Mastera.");
+                Console.WriteLine($"[Worker] Wynik wysłany do Mastera " +
+                    $"(compute={computationMs:F1} ms, out={taskResult.PayloadBytesOut} B).");
             }
             catch (Exception ex)
             {
@@ -113,35 +131,13 @@ public class WorkerGrpcService : TspWorker.TspWorkerBase
             }
             finally
             {
-                lock (_solverLock) { _currentSolver = null; }
+                lock (_solverLock)
+                {
+                    _currentSolver = null;
+                }
             }
         });
 
         return new Ack { Ok = true, Message = "Zadanie przyjęte" };
-    }
-
-    /// <summary>
-    /// Wysyła postęp do Mastera — fire-and-forget, nie blokuje solvera.
-    /// </summary>
-    private async Task SendProgressToMaster(string taskId, int iteration, double bestLength)
-    {
-        try
-        {
-            using var channel = Grpc.Net.Client.GrpcChannel.ForAddress(_masterUrl);
-            var coordinator = new TspCoordinator.TspCoordinatorClient(channel);
-
-            await coordinator.ReportProgressAsync(new ProgressReport
-            {
-                TaskId = taskId,
-                WorkerId = _workerId,
-                Iteration = iteration,
-                BestLength = bestLength
-            });
-        }
-        catch (Exception ex)
-        {
-            // Nie loguj za często — to fire-and-forget
-            Console.WriteLine($"[Worker] Postęp nie wysłany: {ex.Message}");
-        }
     }
 }

@@ -44,12 +44,22 @@ message TaskRequest {
   int32  thread_count       = 12;  // 0 = auto (Environment.ProcessorCount)
 }
 
+// Wynik zadania z metrykami wydajności.
+// Worker mierzy t2 (start obliczeń) i t3 (koniec obliczeń) na własnym zegarze,
+// dzięki czemu nie wymagamy synchronizacji zegarów między maszynami.
 message TaskResult {
   string          task_id     = 1;
   string          worker_id   = 2;
   repeated int32  best_path   = 3;
   double          best_length = 4;
-  int32  threads_used         = 5;
+  int32           threads_used = 5;
+
+  // Metryki wydajności (Etap 2)
+  double computation_time_ms = 6;  // t3 - t2, mierzone przez Workera
+  int64  worker_start_ticks  = 7;  // t2 w tickach (lokalny zegar Workera, tylko informacyjnie)
+  int64  worker_end_ticks    = 8;  // t3 w tickach (lokalny zegar Workera, tylko informacyjnie)
+  int32  payload_bytes_in    = 9;  // rozmiar odebranego TaskRequest (przybliżony)
+  int32  payload_bytes_out   = 10; // rozmiar wysyłanego TaskResult (przybliżony)
 }
 
 message ProgressReport {
