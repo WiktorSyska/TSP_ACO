@@ -7,10 +7,27 @@ namespace TSP.Worker;
 public class WorkerGrpcService : TspWorker.TspWorkerBase
 {
     private readonly string _workerId;
-    private readonly string _masterUrl;
 
-    // Przechowujemy solver między rundami — dzięki temu Master może
-    // wstrzyknąć globalnie najlepszą trasę do feromonów Workera
+    // volatile — może być aktualizowany z wątku broadcast gdy Master zmieni adres
+    private volatile string _masterUrl;
+
+    /// <summary>
+    /// Aktualizuje adres Mastera — wywoływane z Program.cs gdy broadcast przyniesie nowy adres.
+    /// </summary>
+    public string MasterUrl
+    {
+        get => _masterUrl;
+        set
+        {
+            if (_masterUrl != value)
+            {
+                Console.WriteLine($"[Worker] Aktualizacja adresu Mastera: {_masterUrl} → {value}");
+                _masterUrl = value;
+            }
+        }
+    }
+
+    // Przechowujemy solver między rundami
     private AcsSolver? _currentSolver;
     private readonly object _solverLock = new();
 
@@ -21,37 +38,19 @@ public class WorkerGrpcService : TspWorker.TspWorkerBase
     }
 
     public override Task<Ack> Ping(PingRequest request, ServerCallContext context)
-    {
-        return Task.FromResult(new Ack { Ok = true, Message = "pong" });
-    }
+        => Task.FromResult(new Ack { Ok = true, Message = "pong" });
 
-    /// <summary>
-    /// Master wysyła globalnie najlepszą trasę.
-    /// Worker wstrzykuje ją do swoich feromonów — synchronizacja wiedzy między Workerami.
-    /// </summary>
     public override Task<Ack> SyncBest(SyncBestRequest request, ServerCallContext context)
     {
         Console.WriteLine($"[Worker] SyncBest: otrzymano globalną trasę {request.BestLength:F2}");
-
         lock (_solverLock)
-        {
             _currentSolver?.InjectGlobalBest(request.BestPath.ToArray(), request.BestLength);
-        }
-
-        return Task.FromResult(new Ack
-        {
-            Ok = true,
-            Message = $"Wstrzyknięto global best {request.BestLength:F2}"
-        });
+        return Task.FromResult(new Ack { Ok = true, Message = $"Wstrzyknięto global best {request.BestLength:F2}" });
     }
 
     public override async Task<Ack> AssignTask(TaskRequest request, ServerCallContext context)
     {
-        int threadCount = request.ThreadCount > 0
-            ? request.ThreadCount
-            : Environment.ProcessorCount;
-
-        // Przybliżony rozmiar odebranego payloadu (8 bajtów na współrzędną double, x + y per miasto)
+        int threadCount = request.ThreadCount > 0 ? request.ThreadCount : Environment.ProcessorCount;
         int payloadIn = request.CalculateSize();
 
         Console.WriteLine($"[Worker] Otrzymano zadanie {request.TaskId}: " +
@@ -80,31 +79,15 @@ public class WorkerGrpcService : TspWorker.TspWorkerBase
                     threadCount: threadCount
                 );
 
-                // Zachowaj referencję do solvera — SyncBest może wstrzyknąć feromony
-                lock (_solverLock)
-                {
-                    _currentSolver = solver;
-                }
+                lock (_solverLock) { _currentSolver = solver; }
 
-                // ═══════════════════════════════════════════════════════════
-                // POMIAR t2: Worker odnotowuje czas rozpoczęcia obliczeń
-                // ═══════════════════════════════════════════════════════════
                 long t2Ticks = Stopwatch.GetTimestamp();
-
                 var result = solver.Solve(task);
-
-                // ═══════════════════════════════════════════════════════════
-                // POMIAR t3: Worker odnotowuje czas zakończenia obliczeń
-                // ═══════════════════════════════════════════════════════════
                 long t3Ticks = Stopwatch.GetTimestamp();
                 double computationMs = (t3Ticks - t2Ticks) * 1000.0 / Stopwatch.Frequency;
 
                 Console.WriteLine($"[Worker] Zadanie {request.TaskId} zakończone: " +
-                    $"{result.BestLength:F2} (wątki: {result.ThreadsUsed}, " +
-                    $"czas obliczeń: {computationMs:F1} ms)");
-
-                using var channel = Grpc.Net.Client.GrpcChannel.ForAddress(_masterUrl);
-                var coordinator = new TspCoordinator.TspCoordinatorClient(channel);
+                    $"{result.BestLength:F2} (wątki: {result.ThreadsUsed}, obliczenia: {computationMs:F1} ms)");
 
                 var taskResult = new TaskResult
                 {
@@ -120,9 +103,7 @@ public class WorkerGrpcService : TspWorker.TspWorkerBase
                 taskResult.BestPath.AddRange(result.BestPath);
                 taskResult.PayloadBytesOut = taskResult.CalculateSize();
 
-                await coordinator.SubmitResultAsync(taskResult);
-                Console.WriteLine($"[Worker] Wynik wysłany do Mastera " +
-                    $"(compute={computationMs:F1} ms, out={taskResult.PayloadBytesOut} B).");
+                await SubmitResultWithRetry(taskResult, computationMs);
             }
             catch (Exception ex)
             {
@@ -131,13 +112,49 @@ public class WorkerGrpcService : TspWorker.TspWorkerBase
             }
             finally
             {
-                lock (_solverLock)
-                {
-                    _currentSolver = null;
-                }
+                lock (_solverLock) { _currentSolver = null; }
             }
         });
 
         return new Ack { Ok = true, Message = "Zadanie przyjęte" };
+    }
+
+    /// <summary>
+    /// Wysyła wynik do Mastera z retry. Między próbami _masterUrl może się zaktualizować
+    /// przez broadcast (wątek ListenForMasterBroadcasts w Program.cs).
+    /// </summary>
+    private async Task SubmitResultWithRetry(TaskResult taskResult, double computationMs)
+    {
+        const int maxAttempts = 3;
+        const int retryDelayMs = 2000;
+
+        for (int attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            var url = _masterUrl; // odczyt volatile — bierzemy aktualny adres
+            try
+            {
+                using var channel = Grpc.Net.Client.GrpcChannel.ForAddress(url, new Grpc.Net.Client.GrpcChannelOptions
+                {
+                    MaxReceiveMessageSize = 64 * 1024 * 1024,
+                    MaxSendMessageSize = 64 * 1024 * 1024
+                });
+                var coordinator = new TspCoordinator.TspCoordinatorClient(channel);
+                await coordinator.SubmitResultAsync(taskResult);
+
+                Console.WriteLine($"[Worker] Wynik wysłany do {url} " +
+                    $"(compute={computationMs:F1} ms, out={taskResult.PayloadBytesOut} B).");
+                return;
+            }
+            catch (Exception ex) when (attempt < maxAttempts)
+            {
+                Console.WriteLine($"[Worker] Próba {attempt}/{maxAttempts} wysłania do {url} nieudana: {ex.Message}");
+                Console.WriteLine($"[Worker] Retry za {retryDelayMs}ms... (aktualny masterUrl={_masterUrl})");
+                await Task.Delay(retryDelayMs);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[Worker] Nie udało się wysłać wyniku po {maxAttempts} próbach: {ex.Message}");
+            }
+        }
     }
 }
