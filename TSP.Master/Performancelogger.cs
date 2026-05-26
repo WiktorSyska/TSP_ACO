@@ -3,22 +3,7 @@ using System.IO;
 
 namespace TSP.Master;
 
-/// <summary>
-/// Pojedynczy zapis pomiaru wydajności dla jednego zadania (jeden Worker, jedna runda).
-///
-/// Schemat czasów wg specyfikacji Etapu 2:
-///   t1 — Master przed wysłaniem zadania
-///   t2 — Worker tuż przed rozpoczęciem obliczeń
-///   t3 — Worker tuż po zakończeniu obliczeń
-///   t4 — Master po odebraniu wyniku
-///
-///   czas całkowity  = t4 - t1  (mierzony na zegarze Mastera)
-///   czas obliczeń   = t3 - t2  (mierzony na zegarze Workera, załączony w wyniku)
-///   czas komunikacji = (t4 - t1) - (t3 - t2)
-///
-/// Uwaga: t1 i t4 są z zegara Mastera, t2 i t3 z zegara Workera — różnice między zegarami
-/// nie zaburzają wyniku, bo liczymy tylko delty na tych samych maszynach.
-/// </summary>
+
 public class TaskMetric
 {
     public int RoundNumber { get; set; }
@@ -29,9 +14,9 @@ public class TaskMetric
     public DateTime T1Utc { get; set; }
     public DateTime T4Utc { get; set; }
 
-    public double TotalTimeMs { get; set; }       // t4 - t1
-    public double ComputationTimeMs { get; set; } // t3 - t2 (z Workera)
-    public double CommunicationTimeMs { get; set; } // total - compute
+    public double TotalTimeMs { get; set; }       
+    public double ComputationTimeMs { get; set; } 
+    public double CommunicationTimeMs { get; set; } 
 
     public double BestLengthThisTask { get; set; }
     public int AntCount { get; set; }
@@ -46,10 +31,7 @@ public class TaskMetric
     public string? FailureReason { get; set; }
 }
 
-/// <summary>
-/// Zbiera metryki ze wszystkich zadań w trakcie sesji testowej
-/// i pozwala wyeksportować je do plików CSV: szczegółowy + podsumowanie.
-/// </summary>
+
 public class PerformanceLogger
 {
     private readonly List<TaskMetric> _metrics = new();
@@ -59,7 +41,6 @@ public class PerformanceLogger
     public DateTime SessionStartUtc { get; set; } = DateTime.UtcNow;
     public DateTime? SessionEndUtc { get; set; }
 
-    // Parametry sesji — kontekst dla eksportu
     public string InstanceName { get; set; } = "";
     public int CityCount { get; set; }
     public int TotalAntsPerRound { get; set; }
@@ -90,11 +71,7 @@ public class PerformanceLogger
         lock (_lock) _metrics.Clear();
     }
 
-    /// <summary>
-    /// Eksportuje dwa pliki:
-    ///   {prefix}_details.csv — jeden wiersz na zadanie
-    ///   {prefix}_summary.csv — podsumowanie per runda + per worker + cała sesja
-    /// </summary>
+
     public void Export(string prefix)
     {
         var snapshot = Snapshot();
@@ -142,9 +119,7 @@ public class PerformanceLogger
         var inv = CultureInfo.InvariantCulture;
         using var sw = new StreamWriter(path);
 
-        // ═══════════════════════════════════════════════════════
-        // Nagłówek sesji
-        // ═══════════════════════════════════════════════════════
+
         sw.WriteLine("# Sesja testowa TSP Distributed ACS");
         sw.WriteLine($"# session_id;{SessionId}");
         sw.WriteLine($"# instance;{InstanceName}");
@@ -165,9 +140,7 @@ public class PerformanceLogger
         sw.WriteLine($"# total_tasks;{metrics.Count}");
         sw.WriteLine();
 
-        // ═══════════════════════════════════════════════════════
-        // Podsumowanie per runda
-        // ═══════════════════════════════════════════════════════
+
         sw.WriteLine("## Podsumowanie per runda");
         sw.WriteLine("round;tasks;failed;avg_total_ms;avg_compute_ms;avg_comm_ms;" +
                      "max_total_ms;best_length;round_wall_time_ms");
@@ -195,9 +168,7 @@ public class PerformanceLogger
 
         sw.WriteLine();
 
-        // ═══════════════════════════════════════════════════════
-        // Podsumowanie per worker
-        // ═══════════════════════════════════════════════════════
+
         sw.WriteLine("## Podsumowanie per worker");
         sw.WriteLine("worker_id;is_local;tasks;failed;" +
                      "avg_total_ms;avg_compute_ms;avg_comm_ms;" +
@@ -228,10 +199,6 @@ public class PerformanceLogger
         }
 
         sw.WriteLine();
-
-        // ═══════════════════════════════════════════════════════
-        // Agregat dla całej sesji
-        // ═══════════════════════════════════════════════════════
         sw.WriteLine("## Agregat sesji");
         var allOk = metrics.Where(x => !x.Failed).ToList();
         if (allOk.Count > 0)

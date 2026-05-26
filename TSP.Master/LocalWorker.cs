@@ -3,16 +3,6 @@ using TSP.Shared;
 
 namespace TSP.Master;
 
-/// <summary>
-/// Wbudowany Worker działający w procesie Mastera.
-/// Nie wymaga gRPC — bezpośrednio wywołuje solver i oddaje wynik do TaskCoordinator.
-/// Dzięki temu komputer Mastera też bierze udział w obliczeniach.
-/// Używa wszystkich dostępnych rdzeni CPU.
-///
-/// Dla spójności z pomiarami wydajności (Etap 2) LocalWorker mierzy t2/t3
-/// tak samo jak zdalny Worker. Czas komunikacji dla LocalWorkera będzie bliski zeru
-/// (brak gRPC / sieci), co stanowi doskonały punkt odniesienia dla porównań.
-/// </summary>
 public class LocalWorker
 {
     private readonly string _workerId;
@@ -23,17 +13,7 @@ public class LocalWorker
     }
 
     public string WorkerId => _workerId;
-
-    /// <summary>
-    /// Callback wywoływany w trakcie obliczeń, raportujący postęp iteracji.
-    /// Parametry: (workerId, taskId, iteration, bestLength).
-    /// </summary>
     public Action<string, string, int, double>? OnProgress { get; set; }
-
-    /// <summary>
-    /// Wykonuje zadanie ACS lokalnie i zwraca wynik.
-    /// Mrówki pracują równolegle na wszystkich rdzeniach CPU.
-    /// </summary>
     public TaskResult Execute(TaskRequest request)
     {
         int threadCount = request.ThreadCount > 0
@@ -64,16 +44,12 @@ public class LocalWorker
             threadCount: threadCount
         );
 
-        // Raportowanie postępu — co ~10% iteracji
         solver.ProgressReportInterval = Math.Max(1, request.Iterations / 10);
         solver.OnIterationComplete = (iter, total, best) =>
         {
             OnProgress?.Invoke(_workerId, request.TaskId, iter, best);
         };
 
-        // ═══════════════════════════════════════════════════════════
-        // POMIAR t2/t3 — tak samo jak w zdalnym Workerze
-        // ═══════════════════════════════════════════════════════════
         long t2Ticks = Stopwatch.GetTimestamp();
 
         var result = solver.Solve(task);

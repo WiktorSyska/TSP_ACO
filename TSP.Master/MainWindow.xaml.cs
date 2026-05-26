@@ -10,9 +10,6 @@ using System.Windows.Shapes;
 
 namespace TSP.Master;
 
-/// <summary>
-/// Model danych do wyświetlania postępu Workera w UI (binding).
-/// </summary>
 public class WorkerProgressItem : INotifyPropertyChanged
 {
     private string _workerId = "";
@@ -42,10 +39,7 @@ public class WorkerProgressItem : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
-/// <summary>
-/// Wrapper wokół WorkerInfo dla listy z checkboxami.
-/// Zmiana IsEnabled propaguje się do WorkerManager.
-/// </summary>
+
 public class WorkerCheckItem : INotifyPropertyChanged
 {
     private readonly WorkerManager _manager;
@@ -87,14 +81,11 @@ public partial class MainWindow : Window
     private TaskCoordinator? _coordinator;
     private CancellationTokenSource? _cts;
     private DateTime _startTime;
-
-    /// <summary>Kolekcja postępu per Worker — bindowana do UI.</summary>
+    
     private readonly ObservableCollection<WorkerProgressItem> _workerProgress = new();
-
-    /// <summary>Kolekcja Workerów z checkboxami — bindowana do UI.</summary>
+    
     private readonly ObservableCollection<WorkerCheckItem> _workerChecks = new();
-
-    /// <summary>Flaga do rozróżnienia zmiany presetu od ręcznej edycji pól.</summary>
+    
     private bool _suppressCustomPreset;
 
     public MainWindow()
@@ -108,15 +99,8 @@ public partial class MainWindow : Window
         RefreshWorkerList();
     }
 
-    // ═══════════════════════════════════════════════════════════════
-    // Presety ziarnistości
-    // ═══════════════════════════════════════════════════════════════
-
     private void CmbGranularity_Changed(object sender, SelectionChangedEventArgs e)
     {
-        // Podczas ładowania XAML event może odpalić się ZANIM TxtAnts/TxtIterations
-        // zostaną utworzone (bo są zdefiniowane niżej w drzewie XAML).
-        // IsInitialized=true dopiero po pełnym zbudowaniu drzewa.
         if (!IsInitialized) return;
         if (TxtAnts == null || TxtIterations == null) return;
         if (CmbGranularity.SelectedItem is not ComboBoxItem item) return;
@@ -128,7 +112,6 @@ public partial class MainWindow : Window
             switch (tag)
             {
                 case "fine":
-                    // Dużo częsta synchronizacja — mało pracy lokalnej
                     TxtAnts.Text = "5";
                     TxtIterations.Text = "5";
                     break;
@@ -137,7 +120,6 @@ public partial class MainWindow : Window
                     TxtIterations.Text = "20";
                     break;
                 case "coarse":
-                    // Rzadka synchronizacja — dużo pracy lokalnej
                     TxtAnts.Text = "50";
                     TxtIterations.Text = "100";
                     break;
@@ -152,10 +134,7 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// Gdy użytkownik ręcznie zmienia TxtAnts albo TxtIterations,
-    /// przełącz combo na "Własny" (jeśli zmiana nie pochodzi z presetu).
-    /// </summary>
+
     private void CustomParam_Changed(object sender, TextChangedEventArgs e)
     {
         if (_suppressCustomPreset) return;
@@ -179,9 +158,6 @@ public partial class MainWindow : Window
         return "custom";
     }
 
-    // ═══════════════════════════════════════════════════════════════
-    // Ładowanie pliku .tsp
-    // ═══════════════════════════════════════════════════════════════
 
     private void BtnLoadFile_Click(object sender, RoutedEventArgs e)
     {
@@ -307,9 +283,6 @@ public partial class MainWindow : Window
         });
     }
 
-    // ═══════════════════════════════════════════════════════════════
-    // Metryki wydajności — aktualizacja w locie
-    // ═══════════════════════════════════════════════════════════════
 
     private void HandleTaskMetric(TaskMetric m)
     {
@@ -328,9 +301,6 @@ public partial class MainWindow : Window
         });
     }
 
-    // ═══════════════════════════════════════════════════════════════
-    // Eksport CSV
-    // ═══════════════════════════════════════════════════════════════
 
     private void BtnExportMetrics_Click(object sender, RoutedEventArgs e)
     {
@@ -370,9 +340,6 @@ public partial class MainWindow : Window
         }
     }
 
-    // ═══════════════════════════════════════════════════════════════
-    // Start / Stop
-    // ═══════════════════════════════════════════════════════════════
 
     private void BtnStart_Click(object sender, RoutedEventArgs e)
     {
@@ -393,8 +360,7 @@ public partial class MainWindow : Window
 
         int maxNoImprove = int.Parse(TxtMaxNoImprove.Text);
         double timeoutMin = double.Parse(TxtTimeout.Text, CultureInfo.InvariantCulture);
-
-        // Wyczyść postęp i metryki z poprzedniego uruchomienia
+        
         _workerProgress.Clear();
         TxtMetricTasks.Text = "0";
         TxtMetricTotal.Text = "— ms";
@@ -505,9 +471,6 @@ public partial class MainWindow : Window
         }
     }
 
-    // ═══════════════════════════════════════════════════════════════
-    // Wizualizacja
-    // ═══════════════════════════════════════════════════════════════
 
     private void DrawCities()
     {
@@ -573,9 +536,7 @@ public partial class MainWindow : Window
         TourCanvas.Children.Add(polyline);
     }
 
-    // ═══════════════════════════════════════════════════════════════
-    // Lista Workerów — odświeżanie
-    // ═══════════════════════════════════════════════════════════════
+
 
     private void RefreshWorkerList()
     {
@@ -588,11 +549,9 @@ public partial class MainWindow : Window
             $"Połączonych: {workers.Count} (aktywnych: {enabledCount})  " +
             $"rdzenie: {enabledCores}/{totalCores}";
 
-        // Aktualizuj listę checkboxów: zachowaj istniejące, dodaj nowe, usuń zniknięte.
         var currentIds = _workerChecks.Select(x => x.WorkerId).ToHashSet();
         var newIds = workers.Select(x => x.WorkerId).ToHashSet();
-
-        // Usuń zniknięte
+        
         for (int i = _workerChecks.Count - 1; i >= 0; i--)
         {
             if (!newIds.Contains(_workerChecks[i].WorkerId))
@@ -614,4 +573,67 @@ public partial class MainWindow : Window
             LstLog.Items.RemoveAt(0);
         LstLog.ScrollIntoView(LstLog.Items[^1]);
     }
+    private void BtnCompare_Click(object sender, RoutedEventArgs e)
+{
+    
+    var dlgOpen = new Microsoft.Win32.OpenFileDialog
+    {
+        Title = "Wybierz pliki *_details.csv do porównania (min. 2)",
+        Filter = "TSP Details CSV (*_details.csv)|*_details.csv|CSV files (*.csv)|*.csv",
+        Multiselect = true
+    };
+ 
+    if (dlgOpen.ShowDialog() != true || dlgOpen.FileNames.Length < 1)
+        return;
+ 
+
+    var paths = dlgOpen.FileNames;
+    var labels = paths.Select(p =>
+    {
+        var name = System.IO.Path.GetFileNameWithoutExtension(p);
+
+        foreach (var preset in new[] { "fine", "medium", "coarse", "custom" })
+            if (name.Contains(preset, StringComparison.OrdinalIgnoreCase))
+                return char.ToUpper(preset[0]) + preset[1..];
+        return name; 
+    }).ToList();
+ 
+
+    var dlgSave = new Microsoft.Win32.SaveFileDialog
+    {
+        Title = "Zapisz raport porównawczy Excel",
+        Filter = "Excel (*.xlsx)|*.xlsx",
+        FileName = $"tsp_porownanie_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx"
+    };
+ 
+    if (dlgSave.ShowDialog() != true) return;
+ 
+    try
+    {
+        var labelDialog = new LabelInputDialog(paths.ToList(), labels);
+        if (labelDialog.ShowDialog() == true)
+            labels = labelDialog.Labels;
+ 
+        ComparisonChartExporter.Export(paths, dlgSave.FileName, labels);
+ 
+        Log($"Raport porównawczy zapisany: {dlgSave.FileName}");
+        
+        var result = MessageBox.Show(
+            $"Zapisano: {dlgSave.FileName}\n\nOtworzyć plik?",
+            "Raport gotowy", MessageBoxButton.YesNo, MessageBoxImage.Information);
+ 
+        if (result == MessageBoxResult.Yes)
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = dlgSave.FileName,
+                UseShellExecute = true
+            });
+    }
+    catch (Exception ex)
+    {
+        MessageBox.Show($"Błąd generowania raportu:\n{ex.Message}", "Błąd",
+            MessageBoxButton.OK, MessageBoxImage.Error);
+    }
+}
+    
 }

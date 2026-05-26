@@ -2,14 +2,12 @@ syntax = "proto3";
 option csharp_namespace = "TSP.Shared";
 package tsp;
 
-// Master nasłuchuje — Worker się rejestruje i wysyła wyniki
 service TspCoordinator {
   rpc RegisterWorker (RegisterRequest)  returns (RegisterResponse);
   rpc SubmitResult   (TaskResult)       returns (Ack);
   rpc ReportProgress (ProgressReport)   returns (Ack);
 }
 
-// Worker nasłuchuje — Master wysyła zadania
 service TspWorker {
   rpc AssignTask (TaskRequest) returns (Ack);
   rpc Ping       (PingRequest) returns (Ack);
@@ -20,7 +18,7 @@ message RegisterRequest {
   string worker_id = 1;
   string address   = 2;
   int32  port      = 3;
-  int32  cpu_cores = 4;  // Worker zgłasza ile ma rdzeni
+  int32  cpu_cores = 4;  
 }
 
 message RegisterResponse {
@@ -41,12 +39,10 @@ message TaskRequest {
   double rho                = 9;
   double xi                 = 10;
   int32  candidate_list_size = 11;
-  int32  thread_count       = 12;  // 0 = auto (Environment.ProcessorCount)
+  int32  thread_count       = 12;  
 }
 
-// Wynik zadania z metrykami wydajności.
-// Worker mierzy t2 (start obliczeń) i t3 (koniec obliczeń) na własnym zegarze,
-// dzięki czemu nie wymagamy synchronizacji zegarów między maszynami.
+
 message TaskResult {
   string          task_id     = 1;
   string          worker_id   = 2;
@@ -54,12 +50,12 @@ message TaskResult {
   double          best_length = 4;
   int32           threads_used = 5;
 
-  // Metryki wydajności (Etap 2)
-  double computation_time_ms = 6;  // t3 - t2, mierzone przez Workera
-  int64  worker_start_ticks  = 7;  // t2 w tickach (lokalny zegar Workera, tylko informacyjnie)
-  int64  worker_end_ticks    = 8;  // t3 w tickach (lokalny zegar Workera, tylko informacyjnie)
-  int32  payload_bytes_in    = 9;  // rozmiar odebranego TaskRequest (przybliżony)
-  int32  payload_bytes_out   = 10; // rozmiar wysyłanego TaskResult (przybliżony)
+
+  double computation_time_ms = 6;  
+  int64  worker_start_ticks  = 7;  
+  int64  worker_end_ticks    = 8;   
+  int32  payload_bytes_in    = 9;   
+  int32  payload_bytes_out   = 10;
 }
 
 message ProgressReport {
@@ -69,7 +65,6 @@ message ProgressReport {
   double best_length  = 4;
 }
 
-// Master → Worker: synchronizacja najlepszej globalnej trasy
 message SyncBestRequest {
   repeated int32 best_path   = 1;
   double         best_length = 2;

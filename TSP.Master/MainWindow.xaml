@@ -146,6 +146,8 @@
                         <TextBlock x:Name="TxtStopReason" Text="" Foreground="OrangeRed" Margin="0,3,0,0" TextWrapping="Wrap"/>
                         <Button x:Name="BtnSaveTour" Content="Zapisz trasę" Click="BtnSaveTour_Click"
                                 Padding="5" Margin="0,5,0,0" IsEnabled="False"/>
+                        <Button x:Name="BtnCompare" Content="📊 Porównaj sesje CSV → Excel"
+                                Click="BtnCompare_Click" Padding="5" Margin="0,5,0,0"/>
                     </StackPanel>
                 </GroupBox>
             </StackPanel>

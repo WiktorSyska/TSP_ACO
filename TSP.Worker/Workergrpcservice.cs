@@ -8,12 +8,9 @@ public class WorkerGrpcService : TspWorker.TspWorkerBase
 {
     private readonly string _workerId;
 
-    // volatile — może być aktualizowany z wątku broadcast gdy Master zmieni adres
     private volatile string _masterUrl;
 
-    /// <summary>
-    /// Aktualizuje adres Mastera — wywoływane z Program.cs gdy broadcast przyniesie nowy adres.
-    /// </summary>
+
     public string MasterUrl
     {
         get => _masterUrl;
@@ -27,7 +24,6 @@ public class WorkerGrpcService : TspWorker.TspWorkerBase
         }
     }
 
-    // Przechowujemy solver między rundami
     private AcsSolver? _currentSolver;
     private readonly object _solverLock = new();
 
@@ -119,10 +115,7 @@ public class WorkerGrpcService : TspWorker.TspWorkerBase
         return new Ack { Ok = true, Message = "Zadanie przyjęte" };
     }
 
-    /// <summary>
-    /// Wysyła wynik do Mastera z retry. Między próbami _masterUrl może się zaktualizować
-    /// przez broadcast (wątek ListenForMasterBroadcasts w Program.cs).
-    /// </summary>
+
     private async Task SubmitResultWithRetry(TaskResult taskResult, double computationMs)
     {
         const int maxAttempts = 3;

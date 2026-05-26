@@ -7,7 +7,6 @@ public class MasterGrpcService : TspCoordinator.TspCoordinatorBase
 {
     private readonly WorkerManager _workers;
 
-    // Ustawiane po stworzeniu koordynatora
     public static TaskCoordinator? Coordinator { get; set; }
 
     public MasterGrpcService(WorkerManager workers)
@@ -52,7 +51,6 @@ public class MasterGrpcService : TspCoordinator.TspCoordinatorBase
     {
         Console.WriteLine($"[Master] Postęp {request.WorkerId}: iter={request.Iteration} best={request.BestLength:F2}");
 
-        // Przekaż do koordynatora → UI
         Coordinator?.ReceiveProgress(request.WorkerId, request.TaskId, request.Iteration, request.BestLength);
 
         return Task.FromResult(new Ack { Ok = true });

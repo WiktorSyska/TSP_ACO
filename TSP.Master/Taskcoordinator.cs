@@ -5,20 +5,7 @@ using TSP.Shared;
 
 namespace TSP.Master;
 
-/// <summary>
-/// Koordynator rozproszonego ACS.
-/// Każda runda:
-///   1. Synchronizuje globalnie najlepszą trasę do wszystkich Workerów (SyncBest)
-///   2. Rozsyła zadania do aktywnych zdalnych Workerów i LocalWorker (jeśli włączony)
-///   3. Zbiera wyniki, raporty postępu i metryki wydajności (t1-t4)
-///
-/// Pomiar wydajności (Etap 2):
-///   t1 = Master przed AssignTaskAsync
-///   t2 = Worker przed solver.Solve (załączony w TaskResult)
-///   t3 = Worker po solver.Solve  (załączony w TaskResult)
-///   t4 = Master w SubmitResult
-///   total = t4 - t1, compute = t3 - t2, comm = total - compute
-/// </summary>
+
 public class TaskCoordinator
 {
     private readonly WorkerManager _workers;
@@ -26,10 +13,9 @@ public class TaskCoordinator
     private readonly LocalWorker _localWorker = new();
     private readonly object _resultLock = new();
 
-    // Pomiary wydajności per zadanie — rejestrowane w t1, finalizowane w t4
+
     private readonly ConcurrentDictionary<string, PendingMeasurement> _pending = new();
 
-    // Parametry algorytmu
     public int TotalAntsPerRound { get; set; } = 10;
     public int TotalRounds { get; set; } = 100;
     public double Beta { get; set; } = 2.0;
@@ -39,14 +25,14 @@ public class TaskCoordinator
     public int CandidateListSize { get; set; } = 20;
     public int IterationsPerWorker { get; set; } = 20;
 
-    /// <summary>Czy komputer Mastera też liczy (domyślnie true).</summary>
+
     public bool UseLocalWorker { get; set; } = true;
 
-    // Warunki stopu
+
     public int MaxRoundsNoImprovement { get; set; } = 0;
     public TimeSpan MaxTime { get; set; } = TimeSpan.Zero;
 
-    /// <summary>Logger metryk wydajności — zewnętrzny, żeby UI miało do niego dostęp do eksportu.</summary>
+
     public PerformanceLogger Logger { get; set; } = new();
 
     // Stan
@@ -57,22 +43,14 @@ public class TaskCoordinator
     private TaskCompletionSource<bool>? _roundComplete;
     private int _currentRound;
 
-    // Eventy do UI
     public event Action<int, double, int>? OnRoundComplete;
     public event Action<string>? OnLog;
     public event Action<int[], double>? OnNewBestFound;
     public event Action<string>? OnStopped;
 
-    /// <summary>
-    /// Event z metrykami wydajności po odebraniu każdego zadania.
-    /// Parametry: TaskMetric (compute/comm/total ms, worker, runda).
-    /// </summary>
+
     public event Action<TaskMetric>? OnTaskMetric;
 
-    /// <summary>
-    /// Event raportowania postępu per Worker w trakcie obliczeń.
-    /// Parametry: (workerId, iteration, totalIterations, bestLength).
-    /// </summary>
     public event Action<string, int, int, double>? OnWorkerProgress;
 
     public TaskCoordinator(WorkerManager workers, TspInstance instance)
@@ -80,7 +58,6 @@ public class TaskCoordinator
         _workers = workers;
         _instance = instance;
 
-        // Podpięcie raportowania postępu z LocalWorkera
         _localWorker.OnProgress = (workerId, taskId, iter, best) =>
         {
             OnWorkerProgress?.Invoke(workerId, iter, IterationsPerWorker, best);
@@ -90,9 +67,7 @@ public class TaskCoordinator
     public double GlobalBestLength => _globalBestLength;
     public int[] GlobalBestPath => _globalBestPath;
 
-    /// <summary>
-    /// Odbiera raport postępu od zdalnego Workera (przez gRPC ReportProgress).
-    /// </summary>
+
     public void ReceiveProgress(string workerId, string taskId, int iteration, double bestLength)
     {
         OnWorkerProgress?.Invoke(workerId, iteration, IterationsPerWorker, bestLength);
@@ -100,9 +75,7 @@ public class TaskCoordinator
 
     public void ReceiveResult(TaskResult result)
     {
-        // ═══════════════════════════════════════════════════════
-        // POMIAR t4: Master odnotowuje czas odebrania wyniku
-        // ═══════════════════════════════════════════════════════
+
         DateTime t4 = DateTime.UtcNow;
         long t4Ticks = Stopwatch.GetTimestamp();
 
@@ -127,8 +100,6 @@ public class TaskCoordinator
                 double computeMs = result.ComputationTimeMs;
                 double commMs = totalMs - computeMs;
 
-                // Sanity check — ujemny czas komunikacji sugeruje różnicę zegarów lub błąd pomiaru.
-                // Normalnie nigdy nie powinno się zdarzyć bo t1/t4 to ten sam zegar Mastera.
                 if (commMs < 0) commMs = 0;
 
                 metric = new TaskMetric
@@ -164,7 +135,6 @@ public class TaskCoordinator
             }
         }
 
-        // Event poza lockiem
         if (metric != null)
             OnTaskMetric?.Invoke(metric);
     }
@@ -185,7 +155,6 @@ public class TaskCoordinator
         if (MaxTime > TimeSpan.Zero)
             Log($"Timeout: {MaxTime.TotalMinutes:F1} min");
 
-        // Inicjalizacja loggera metadanymi sesji
         Logger.SessionStartUtc = DateTime.UtcNow;
         Logger.InstanceName = _instance.Name;
         Logger.CityCount = _instance.CityCount;
@@ -208,7 +177,6 @@ public class TaskCoordinator
 
             if (ct.IsCancellationRequested) break;
 
-            // Sprawdź timeout
             if (MaxTime > TimeSpan.Zero && (DateTime.UtcNow - startTime) >= MaxTime)
             {
                 var reason = $"Timeout ({MaxTime.TotalMinutes:F1} min) — zatrzymuję po rundzie {round}.";
@@ -217,7 +185,6 @@ public class TaskCoordinator
                 break;
             }
 
-            // Pobieramy aktywnych Workerów na nowo — użytkownik mógł zmienić checkboxy
             remoteWorkers = _workers.GetEnabled();
             totalWorkers = remoteWorkers.Count + (UseLocalWorker ? 1 : 0);
 
@@ -253,17 +220,12 @@ public class TaskCoordinator
                 CitiesY = { _instance.Y }
             };
 
-            // ═══════════════════════════════════════════════════
-            // KROK 1: Synchronizacja globalnie najlepszej trasy
-            // ═══════════════════════════════════════════════════
+
             if (round > 0 && _globalBestPath.Length > 0)
             {
                 await SyncBestToAllWorkers(remoteWorkers);
             }
 
-            // ═══════════════════════════════════════════════════
-            // KROK 2: Wyślij zadania (rejestruj t1)
-            // ═══════════════════════════════════════════════════
             foreach (var worker in remoteWorkers)
             {
                 var req = MakeRequest(worker.WorkerId);
@@ -291,7 +253,6 @@ public class TaskCoordinator
                 }, ct);
             }
 
-            // Czekaj na wyniki
             var timeout = Task.Delay(TimeSpan.FromMinutes(30), ct);
             var completed = await Task.WhenAny(_roundComplete.Task, timeout);
 
@@ -312,7 +273,6 @@ public class TaskCoordinator
                 $"bez poprawy={roundsWithoutImprovement}  " +
                 $"czas={elapsed.TotalSeconds:F0}s  workerów={totalWorkers}");
 
-            // Early stop
             if (MaxRoundsNoImprovement > 0 && roundsWithoutImprovement >= MaxRoundsNoImprovement)
             {
                 var reason = $"Brak poprawy od {MaxRoundsNoImprovement} rund — zatrzymuję.";
@@ -327,11 +287,7 @@ public class TaskCoordinator
         Log($"Zakończono! Najlepsza trasa: {_globalBestLength:F2}  Czas: {totalTime.TotalSeconds:F1}s");
         Log($"Zebrano {Logger.Count} pomiarów wydajności — dostępne do eksportu CSV.");
     }
-
-    /// <summary>
-    /// Rejestruje t1 (czas wysłania zadania) dla danego taskId.
-    /// Musi być wywołane TUŻ PRZED wysłaniem zadania, żeby pomiar był dokładny.
-    /// </summary>
+    
     private void RegisterPending(string taskId, int round, int antCount, int iterations, bool isLocal)
     {
         _pending[taskId] = new PendingMeasurement
@@ -345,9 +301,6 @@ public class TaskCoordinator
         };
     }
 
-    /// <summary>
-    /// Rejestruje awarię zadania (np. brak połączenia z Workerem) jako pomiar z flagą Failed.
-    /// </summary>
     private void RegisterFailure(string taskId, string reason)
     {
         if (_pending.TryRemove(taskId, out var pending))
@@ -381,9 +334,7 @@ public class TaskCoordinator
         }
     }
 
-    /// <summary>
-    /// Wysyła globalnie najlepszą trasę do wszystkich aktywnych zdalnych Workerów (SyncBest RPC).
-    /// </summary>
+
     private async Task SyncBestToAllWorkers(List<WorkerInfo> workers)
     {
         if (_globalBestPath.Length == 0) return;
@@ -447,7 +398,6 @@ public class TaskCoordinator
         OnLog?.Invoke(text);
     }
 
-    /// <summary>Wewnętrzny stan pomiaru oczekującego na odpowiedź Workera.</summary>
     private class PendingMeasurement
     {
         public DateTime T1Utc { get; set; }

@@ -1,13 +1,6 @@
 ﻿namespace TSP.Shared;
 
-/// <summary>
-/// Ant Colony System (ACS) - Dorigo & Gambardella 1997
-/// Zoptymalizowany pod duże instancje (10 000+ miast).
-/// Wspólny kod dla Worker i wbudowanego local-worker w Master.
-/// 
-/// Wielowątkowość: mrówki w każdej iteracji uruchamiane równolegle
-/// na wielu wątkach CPU (Parallel.For z konfiguracją MaxDegreeOfParallelism).
-/// </summary>
+
 public class AcsSolver
 {
     private readonly double _beta;
@@ -26,20 +19,15 @@ public class AcsSolver
     private readonly object _pheromoneLock = new();
     private int[][] _candidates = [];
 
-    // ThreadLocal RNG — każdy wątek ma swój generator
+
     private readonly ThreadLocal<Random> _rng = new(() => new Random(
         Interlocked.Increment(ref _seedCounter) + Environment.TickCount));
     private static int _seedCounter;
 
-    /// <summary>
-    /// Callback wywoływany po każdej iteracji (lub co ProgressReportInterval).
-    /// Parametry: (numer iteracji, łączna liczba iteracji, aktualny globalBest).
-    /// </summary>
+
     public Action<int, int, double>? OnIterationComplete { get; set; }
 
-    /// <summary>
-    /// Co ile iteracji wywoływać OnIterationComplete (domyślnie 1 = co iterację).
-    /// </summary>
+
     public int ProgressReportInterval { get; set; } = 1;
 
     public AcsSolver(
@@ -90,9 +78,7 @@ public class AcsSolver
         return Math.Sqrt(dx * dx + dy * dy);
     }
 
-    /// <summary>
-    /// Wstrzyknięcie globalnie najlepszej trasy od Mastera.
-    /// </summary>
+
     public void InjectGlobalBest(int[] bestPath, double bestLength)
     {
         if (bestPath.Length != _n || bestLength <= 0) return;

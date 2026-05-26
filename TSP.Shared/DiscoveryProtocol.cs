@@ -6,9 +6,6 @@ using System.Text.Json;
 namespace TSP.Shared;
 
 
-// Prosty protokół auto-discovery oparty na UDP broadcast.
-// Master co kilka sekund rozgłasza swój adres w sieci LAN.
-// Worker nasłuchuje i automatycznie się rejestruje.
 
 public static class DiscoveryProtocol
 {
@@ -22,7 +19,7 @@ public static class DiscoveryProtocol
         public int Port { get; set; }
     }
     
-    // Wykrywa lokalny adres IP w sieci LAN (trick z UDP connect).
+
     public static string GetLocalLanIp()
     {
         try

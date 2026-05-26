@@ -1,14 +1,11 @@
 ﻿using Grpc.Net.Client;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
-using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Sockets;
 using TSP.Shared;
 using TSP.Worker;
 
-// ── Konfiguracja ──
+
 string? masterUrl = null;
 string? workerIpOverride = null;
 int workerPort = 6000;
@@ -34,7 +31,7 @@ Console.WriteLine($"[Worker] Rdzenie:  {cpuCores}");
 
 AppContext.SetSwitch("System.Net.Http.SocketsHttpHandler.Http2UnencryptedSupport", true);
 
-// ── Auto-discovery Mastera ──
+
 if (masterUrl == null)
 {
     Console.WriteLine($"[Worker] Szukam Mastera (broadcast UDP port {DiscoveryProtocol.DiscoveryPort})...");
@@ -46,7 +43,7 @@ else
     Console.WriteLine($"[Worker] Master (ręcznie): {masterUrl}");
 }
 
-// ── gRPC Server ──
+
 var workerService = new WorkerGrpcService(workerId, masterUrl);
 
 var builder = WebApplication.CreateBuilder();
@@ -62,16 +59,15 @@ app.MapGrpcService<WorkerGrpcService>();
 await app.StartAsync();
 Console.WriteLine($"[Worker] Serwer gRPC działa na porcie {workerPort}");
 
-// ── Rejestracja u Mastera ──
+
 await RegisterWithMaster(masterUrl, workerId, workerIp, workerPort, cpuCores);
 
-// ── Nasłuchuj dalszych broadcast-ów (aktualizuje adres Mastera w serwisie) ──
+
 _ = Task.Run(() => ListenForMasterBroadcasts(workerService, workerId, workerIp, workerPort, cpuCores));
 
 Console.WriteLine("[Worker] Oczekuję na zadania... (Ctrl+C żeby zakończyć)");
 await app.WaitForShutdownAsync();
 
-// ═══════════════════════════════════════════════════════
 
 static async Task<string> DiscoverMasterAsync(int timeoutSeconds = 60)
 {
@@ -126,7 +122,6 @@ static async Task RegisterWithMaster(string masterUrl, string workerId,
     }
 }
 
-// Kluczowa zmiana: przekazujemy workerService żeby aktualizować MasterUrl
 static async Task ListenForMasterBroadcasts(WorkerGrpcService workerService,
     string workerId, string workerIp, int workerPort, int cpuCores)
 {
@@ -151,7 +146,7 @@ static async Task ListenForMasterBroadcasts(WorkerGrpcService workerService,
                 Console.WriteLine($"[Worker] Nowy/zmieniony Master: {newMasterUrl} — rejestruję się...");
                 lastKnownMaster = newMasterUrl;
 
-                // Aktualizuj adres w serwisie — od teraz wyniki będą wysyłane na nowy adres
+
                 workerService.MasterUrl = newMasterUrl;
 
                 await RegisterWithMaster(newMasterUrl, workerId, workerIp, workerPort, cpuCores);
